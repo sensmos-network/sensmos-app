@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -110,6 +111,7 @@ class KomChat extends ChangeNotifier {
       kom.link.addListener(_onLink);
       _onLink();
       unawaited(register());
+      unawaited(_pushInit());
       _poll = Timer.periodic(const Duration(seconds: 5), (_) => pollBox());
       unawaited(pollBox());
       notifyListeners();
@@ -321,6 +323,45 @@ class KomChat extends ChangeNotifier {
         name: myName.isEmpty ? null : myName, groups: [for (final g in groups.keys) komUnhex(g)]));
   }
 
+  // ── powiadomienia o nowych wiadomościach (BE: POST /v1/ldev/push, src/radio/ldev_push.js) ──
+  // Token FCM podpięty pod MOJE ID komunikatora podpisem kluczem ID (HMAC K_net), więc nikt inny
+  // nie podepnie swojego telefonu pod to ID. Powiadomienie jest bez treści: „Nowa wiadomość”.
+  StreamSubscription? _tokSub;
+  Future<void> _pushInit() async {
+    try {
+      final fm = FirebaseMessaging.instance;
+      await _pushRegister(await fm.getToken());
+      _tokSub ??= fm.onTokenRefresh.listen((t) => _pushRegister(t, force: true));
+    } catch (e) {
+      Log.w('kom', 'push: $e');           // telefon bez usług Google — czat działa, tylko bez powiadomień
+    }
+  }
+
+  Future<void> _pushRegister(String? token, {bool force = false}) async {
+    final m = me;
+    if (m == null || token == null || token.isEmpty) return;
+    final p = await SharedPreferences.getInstance();
+    final mark = '${m.id8}:$token:${L10n.lang}';
+    final at = p.getInt('kom_push_at') ?? 0;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (!force && p.getString('kom_push_mark') == mark && now - at < 7 * 86400000) return;
+    final ts = now ~/ 1000;
+    final mac = komHex(komHmac(m.knet, utf8.encode('sensmos-ldev-push-v1$ts|fcm|$token')).sublist(0, 16));
+    try {
+      final res = await http.post(Uri.parse('${Config.beUrl}/v1/ldev/push'), headers: _headers,
+          body: jsonEncode({'pub': komHex(m.pub), 'kind': 'fcm', 'target': token, 'lang': L10n.lang, 'ts': ts, 'mac': mac}))
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        await p.setString('kom_push_mark', mark);
+        await p.setInt('kom_push_at', now);
+      } else {
+        Log.w('kom', 'push: HTTP ${res.statusCode} ${res.body}');
+      }
+    } catch (e) {
+      Log.w('kom', 'push: $e');
+    }
+  }
+
   Future<void> pollBox() async {
     final m = me;
     if (m == null) return;
@@ -488,6 +529,7 @@ class KomChat extends ChangeNotifier {
   void dispose() {
     _poll?.cancel();
     _evSub?.cancel();
+    _tokSub?.cancel();
     super.dispose();
   }
 }

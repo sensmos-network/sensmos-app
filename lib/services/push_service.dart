@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../config.dart';
 import 'owner_token_service.dart';
+import 'kom_chat.dart';
 import 'wallet_service.dart';
 
 /// PushService — token FCM rejestrowany w BE (przebudowa 2026-08-24).
@@ -17,6 +19,10 @@ class PushService {
   /// (oddaje je do onMessage), więc rysujemy własny baner. main.dart wpina ten klucz
   /// w MaterialApp.scaffoldMessengerKey.
   static final messengerKey = GlobalKey<ScaffoldMessengerState>();
+
+  /// Stuknięte powiadomienie komunikatora: rozmowa do otwarcia ('c:<id8>' / 'g:<gid8>').
+  /// Słucha app_shell (przełącza na zakładkę Komunikator i otwiera rozmowę).
+  static final komOpen = ValueNotifier<String?>(null);
 
   String? _token;
   bool _inited = false;
@@ -52,6 +58,14 @@ class PushService {
   }
 
   void _show(RemoteMessage msg, {required bool tapped}) {
+    // Komunikator: powiadomienie bez treści (E2E) — treść ma skrzynka. Na wierzchu tylko pobieramy,
+    // rozmowa sama pokaże wiadomość; po stuknięciu otwieramy rozmowę.
+    if (msg.data['type'] == 'kom_msg') {
+      unawaited(KomChat.instance.pollBox());
+      final conv = '${msg.data['conv'] ?? ''}';
+      if (tapped && RegExp(r'^[cg]:[0-9a-f]{8}$').hasMatch(conv)) komOpen.value = conv;
+      return;
+    }
     final n = msg.notification;
     if (n == null) return;
     final emerg = msg.data['type'] == 'lora_emerg';

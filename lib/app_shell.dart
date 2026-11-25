@@ -16,6 +16,9 @@ import 'widgets/idea_sheet.dart';
 import 'util/owner_token_gate.dart';
 import 'screens/nodes/nodes_screen.dart';
 import 'screens/kom/kom_screen.dart';
+import 'screens/kom/kom_chats.dart' show komOpenChat;
+import 'screens/kom/kom_groups.dart' show KomGroupChat;
+import 'services/kom_chat.dart';
 import 'services/node_service.dart';
 import 'screens/wallet/wallet_screen.dart';
 import 'screens/settings/settings_screen.dart';
@@ -76,6 +79,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       await push.registerToBackend(wallet);
       if (mounted) setState(() {});   // status w dzwonku zależy od wyniku
     });
+    PushService.komOpen.addListener(_komOpen);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _komOpen());   // stuknięcie przy zimnym starcie
     try {
       _fcmSub = FirebaseMessaging.onMessage.listen((_) => _fetchInbox());
     } catch (_) {}
@@ -88,8 +93,26 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     });
   }
 
+  /// Stuknięte powiadomienie komunikatora: zakładka Komunikator i rozmowa (kontakt albo grupa).
+  void _komOpen() {
+    final conv = PushService.komOpen.value;
+    if (conv == null || !mounted) return;
+    PushService.komOpen.value = null;
+    setState(() => _index = 1);
+    final id = conv.substring(2);
+    final chat = KomChat.instance;
+    unawaited(chat.pollBox());
+    if (conv.startsWith('c:')) {
+      komOpenChat(context, id);
+    } else {
+      final g = chat.groups[id];
+      if (g != null) Navigator.push(context, MaterialPageRoute(builder: (_) => KomGroupChat(group: g)));
+    }
+  }
+
   @override
   void dispose() {
+    PushService.komOpen.removeListener(_komOpen);
     WidgetsBinding.instance.removeObserver(this);
     _fcmSub?.cancel();
     _refetch?.cancel();
