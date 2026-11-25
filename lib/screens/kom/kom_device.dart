@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:http/http.dart' as http;
+import 'package:crypto/crypto.dart' as crypto;
 import '../../theme.dart';
 import '../../config.dart';
 import '../../l10n.dart';
@@ -58,6 +59,11 @@ class _KomDeviceState extends State<KomDevice> with AutomaticKeepAliveClientMixi
   bool _busy = false, _polling = false;
   _Pair _pair = _Pair.none;
   String? _pairError, _pairId8, _srvId8, _srvState, _confirm;
+  // Aktualizacja komunikatora przez Bluetooth (FW od 0.20-kom): oferta z serwera dla tego klucza i wersji.
+  Map<String, dynamic>? _fwOffer;
+  String? _fwFor, _otaMsg;
+  double? _otaP;
+  bool _otaErr = false;
   Timer? _tick, _confirmT;
   DateTime _deadline = DateTime.now();
 
@@ -318,6 +324,108 @@ class _KomDeviceState extends State<KomDevice> with AutomaticKeepAliveClientMixi
     );
   }
 
+  void _checkFw(Map<String, dynamic> i) {
+    final key = '${i['pub']}|${i['fw']}';
+    if (_fwFor == key || i['pub'] == null) return;
+    _fwFor = key;
+    http.get(
+      Uri.parse('${Config.beUrl}/v1/ldev/ota').replace(queryParameters: {'pub': '${i['pub']}', 'fw': '${i['fw']}'}),
+      headers: _headers,
+    ).timeout(const Duration(seconds: 10)).then((res) {
+      if (!mounted || _fwFor != key) return;
+      final j = res.statusCode == 200 ? jsonDecode(res.body) as Map<String, dynamic> : null;
+      setState(() => _fwOffer = j != null && j['ver'] != null ? j : null);
+    }).catchError((_) {
+      if (_fwFor == key) _fwFor = null;            // bez internetu: spróbujemy przy następnym info
+    });
+  }
+
+  Future<void> _otaRun() async {
+    final o = _fwOffer;
+    if (o == null || _otaP != null) return;
+    if (!_confirmed('ota')) return;
+    setState(() { _otaP = 0; _otaMsg = tr('Pobieram %s…', [o['ver']]); _otaErr = false; });
+    try {
+      final u = Uri.parse(Config.beUrl).resolve('${o['url']}');
+      final res = await http.get(u, headers: _headers).timeout(const Duration(seconds: 90));
+      final bin = res.bodyBytes;
+      if (res.statusCode != 200 || bin.length != (o['size'] as num).toInt() ||
+          crypto.sha256.convert(bin).toString() != o['sha256']) {
+        throw const KomError('download');
+      }
+      if (!mounted) return;
+      setState(() => _otaMsg = tr('Wgrywam przez Bluetooth — trzymaj telefon przy komunikatorze.'));
+      await widget.kom.ota(bin, ver: '${o['ver']}', sha256: '${o['sha256']}', tag: '${o['tag']}',
+          progress: (p) { if (mounted) setState(() => _otaP = p); });
+      if (!mounted) return;
+      setState(() {
+        _otaP = null;
+        _fwOffer = null;
+        _otaMsg = tr('Wgrane. Komunikator uruchamia się na %s i sam zatwierdzi wersję po półtorej minuty pracy; gdyby nie wstał, wróci na poprzednią.', [o['ver']]);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      final code = e is KomError ? e.code : '';
+      setState(() {
+        _otaP = null;
+        _otaErr = true;
+        _otaMsg = switch (code) {
+          'download' => tr('Nie udało się pobrać aktualizacji — sprawdź internet.'),
+          'ota_tag' || 'tag' => tr('Komunikator odrzucił aktualizację (podpis się nie zgadza).'),
+          'ota_sha' || 'sha' => tr('Plik dotarł uszkodzony. Spróbuj jeszcze raz.'),
+          'ota_lost' || 'ota_order' || 'ota_idle' || 'offline' =>
+            tr('Przerwane połączenie Bluetooth. Komunikator został na starej wersji; spróbuj jeszcze raz bliżej.'),
+          'same' => tr('Ta wersja już jest w komunikatorze.'),
+          'size' => tr('Aktualizacja nie mieści się w tym komunikatorze. Zaktualizuj go raz przez USB.'),
+          _ => komErrText(e),
+        };
+      });
+    }
+  }
+
+  List<Widget> _fwSection(Map<String, dynamic> i, bool can) {
+    if (i['ota'] != 1) {
+      return [
+        _section(tr('Aktualizacja')),
+        _note(tr('Aktualizacja z telefonu przez Bluetooth działa od firmware 0.20-kom. Tę wersję zaktualizuj raz przez USB, potem już z apki.'),
+            AppTheme.muted),
+      ];
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _checkFw(i); });
+    final o = _fwOffer, running = _otaP != null;
+    return [
+      _section(tr('Aktualizacja')),
+      Card(child: ListTile(
+        leading: const Icon(Icons.system_update_alt, color: AppTheme.teal),
+        title: Text(o != null ? tr('Dostępna wersja %s', [o['ver']]) : tr('Masz aktualną wersję'),
+            style: const TextStyle(color: AppTheme.text)),
+        subtitle: Text(
+            i['ota_pend'] != null
+                ? tr('Wersja %s jeszcze się sprawdza (zatwierdzi się sama po półtorej minuty pracy).', [i['ota_pend']])
+                : o != null
+                    ? tr('Ok. %s kB przez Bluetooth, kilka minut. W razie kłopotu komunikator sam wraca na poprzednią wersję.',
+                        [((o['size'] as num) / 1024).round()])
+                    : tr('FW %s', [i['fw'] ?? '?']),
+            style: const TextStyle(color: AppTheme.muted, fontSize: 12)),
+        trailing: o == null || running
+            ? null
+            : TextButton(
+                onPressed: can && !widget.kom.otaBusy ? _otaRun : null,
+                child: Text(_confirm == 'ota' ? tr('Na pewno?') : tr('Aktualizuj'),
+                    style: const TextStyle(color: AppTheme.teal)),
+              ),
+      )),
+      if (running) ...[
+        const SizedBox(height: 8),
+        LinearProgressIndicator(value: _otaP == 0 ? null : _otaP, color: AppTheme.teal, backgroundColor: AppTheme.surface),
+      ],
+      if (_otaMsg != null) _note(_otaMsg!, _otaErr ? AppTheme.red : AppTheme.teal),
+      if (i['ota_fail'] != null && _otaMsg == null)
+        _note(tr('Wersja %s nie wystartowała poprawnie, więc komunikator wrócił na poprzednią.', [i['ota_fail']]),
+            AppTheme.amber),
+    ];
+  }
+
   List<Widget> _body(Map<String, dynamic> i, bool ready) {
     final id8 = '${i['id8'] ?? ''}';
     final name = '${i['name'] ?? ''}';
@@ -479,6 +587,7 @@ class _KomDeviceState extends State<KomDevice> with AutomaticKeepAliveClientMixi
         const LinearProgressIndicator(color: AppTheme.teal, backgroundColor: AppTheme.surface),
       ],
       if (_pair == _Pair.failed && _pairError != null) _note(_pairError!, AppTheme.red),
+      ..._fwSection(i, can),
       const SizedBox(height: 20),
       _disconnectButton(),
       const SizedBox(height: 16),

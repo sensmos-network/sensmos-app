@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -40,6 +41,7 @@ class KomBle {
   static final svcUuid = Guid('b7c1a000-6f2d-4e0a-9d3e-5a1c2b3d4e5f');
   static final _writeUuid = Guid('b7c1a001-6f2d-4e0a-9d3e-5a1c2b3d4e5f');
   static final _notifyUuid = Guid('b7c1a002-6f2d-4e0a-9d3e-5a1c2b3d4e5f');
+  static final _otaUuid = Guid('b7c1a003-6f2d-4e0a-9d3e-5a1c2b3d4e5f');   // bloki aktualizacji (od 0.20-kom)
   static const _kSaved = 'kom_ble_saved';
   static String _pinKey(String remoteId) => 'kom_pin_$remoteId';
   static const _retryS = [2, 5, 10, 30];
@@ -73,7 +75,8 @@ class KomBle {
   Stream<Map<String, dynamic>> get events => _events.stream;
 
   BluetoothDevice? _device;
-  BluetoothCharacteristic? _write;
+  BluetoothCharacteristic? _write, _ota;
+  bool _otaBusy = false;
   StreamSubscription? _notifySub, _connSub;
   final _pending = <int, Completer<Map<String, dynamic>>>{};
   int _nextId = 1, _retryN = 0, _gen = 0;
@@ -138,6 +141,9 @@ class KomBle {
   Future<void> auth(String pin) async {
     await request('auth', {'pin': pin});
     await _storePin(pin);
+    if (info.value?['ext'] == 1 && !(info.value?.containsKey('home_id8') ?? false)) {
+      try { await refreshInfo(); } on KomError catch (_) {}
+    }
     link.value = KomLink.ready;
   }
 
@@ -195,7 +201,23 @@ class KomBle {
     await _save(KomSaved(d.remoteId.str, '${i['id8']}', '${i['name'] ?? ''}'));
   }
 
-  Future<void> refreshInfo() async => _setInfo(await request('info'));
+  Future<void> refreshInfo() async => _setInfo(await _info());
+
+  // Z właścicielem, domem i kluczami „info” nie mieści się w jednej wiadomości BLE: FW (od 0.20-kom) daje
+  // wtedy ext:1, a dom i klucze osobno w info_ext (przed PIN-em odmawia — dociągamy po auth).
+  Future<Map<String, dynamic>> _info() async {
+    final i = await request('info');
+    if (i['ext'] != 1) return i;
+    try {
+      final x = await request('info_ext')
+        ..remove('cmd')
+        ..remove('id')
+        ..remove('ok');
+      return {...i, ...x};
+    } on KomError {
+      return i;
+    }
+  }
 
   Future<void> _setInfo(Map<String, dynamic> i) async {
     info.value = i;
@@ -250,6 +272,71 @@ class KomBle {
     }
   }
 
+  /// Komunikator umie aktualizację przez Bluetooth (FW od 0.20-kom).
+  bool get canOta => _ota != null && info.value?['ota'] == 1;
+  bool get otaBusy => _otaBusy;
+
+  /// Wgrywa nową wersję (SPEC-komunikator-ble §OTA). `tag` i `sha256` przychodzą z serwera razem z binarką;
+  /// komunikator sam sprawdza tag kluczem sieci i sha256 w locie, więc apka jest tylko kurierem.
+  /// Bloki [offset u32 BE][dane] idą oknami; przed kolejnym oknem czekamy na ev:ota z potwierdzeniem.
+  /// Po `ota_end` komunikator się restartuje; nowa wersja zatwierdza się sama po 90 s zdrowej pracy,
+  /// a 3 nieudane starty wracają na poprzednią.
+  Future<void> ota(Uint8List bin,
+      {required String ver, required String sha256, required String tag, void Function(double)? progress}) async {
+    final o = _ota;
+    if (o == null || !canOta) throw const KomError('ota');
+    if (_otaBusy) throw const KomError('busy');
+    _otaBusy = true;
+    final acks = StreamController<Map<String, dynamic>>();
+    final sub = events.where((e) => e['ev'] == 'ota').listen(acks.add);
+    final it = StreamIterator(acks.stream);
+    var begun = false;
+    try {
+      final r = await request('ota_begin', {'size': bin.length, 'sha256': sha256, 'ver': ver, 'tag': tag},
+          const Duration(seconds: 20));               // erase slotu trwa chwilę
+      begun = true;
+      final window = (r['window'] as num?)?.toInt() ?? 16;
+      var chunk = (r['chunk'] as num?)?.toInt() ?? 480;
+      final mtu = _device?.mtuNow ?? 23;
+      if (chunk > mtu - 3 - 4) chunk = mtu - 3 - 4;     // iOS bywa przy mniejszym MTU niż 512
+      if (chunk < 16) throw const KomError('mtu');
+      var off = 0;
+      while (off < bin.length) {
+        for (var k = 0; k < window && off < bin.length; k++) {
+          final n = (bin.length - off) < chunk ? bin.length - off : chunk;
+          final b = Uint8List(4 + n)
+            ..[0] = off >> 24
+            ..[1] = (off >> 16) & 0xff
+            ..[2] = (off >> 8) & 0xff
+            ..[3] = off & 0xff
+            ..setRange(4, 4 + n, bin, off);
+          await o.write(b, withoutResponse: true);
+          off += n;
+        }
+        // potwierdzenie okna: at == off (albo błąd). Starsze potwierdzenia pomijamy.
+        while (true) {
+          if (!await it.moveNext().timeout(const Duration(seconds: 25))) throw const KomError('offline');
+          final e = it.current;
+          if (e['err'] != null) throw KomError('ota_${e['err']}');
+          if (((e['at'] as num?)?.toInt() ?? -1) >= off) break;
+        }
+        progress?.call(off / bin.length);
+      }
+      await request('ota_end', const {}, const Duration(seconds: 20));
+      begun = false;
+    } on TimeoutException {
+      throw const KomError('offline');
+    } finally {
+      if (begun) {
+        try { await request('ota_abort'); } catch (_) {}
+      }
+      await it.cancel();
+      await sub.cancel();
+      await acks.close();
+      _otaBusy = false;
+    }
+  }
+
   // Próba sprzed forget()/add()/dispose() (inne _gen) nie może już ruszać bieżącego połączenia.
   void _live(int g) {
     if (g != _gen) throw const KomError('offline');
@@ -261,11 +348,15 @@ class KomBle {
     _device = d;
     try {
       await _open(d, g);
-      final i = await request('info');
+      final i = await _info();
       _live(g);
       await _setInfo(i);
       final authed = await _autoAuth(d.remoteId.str, i);
       _live(g);
+      if (authed && i['ext'] == 1 && !i.containsKey('home_id8')) {
+        try { await refreshInfo(); } on KomError catch (_) {}
+        _live(g);
+      }
       _retryN = 0;
       link.value = authed ? KomLink.ready : KomLink.pin;
     } catch (_) {
@@ -307,10 +398,11 @@ class KomBle {
 
   Future<void> _subscribe(BluetoothDevice d, int g) async {
     final svc = (await d.discoverServices()).where((s) => s.uuid == svcUuid).firstOrNull;
-    BluetoothCharacteristic? w, n;
+    BluetoothCharacteristic? w, n, o;
     for (final c in svc?.characteristics ?? const <BluetoothCharacteristic>[]) {
       if (c.uuid == _writeUuid) w = c;
       if (c.uuid == _notifyUuid) n = c;
+      if (c.uuid == _otaUuid) o = c;
     }
     if (w == null || n == null) throw Exception('kom: brak usługi');
     _notifySub?.cancel();
@@ -318,6 +410,7 @@ class KomBle {
     await n.setNotifyValue(true);
     _live(g);
     _write = w;
+    _ota = o;
   }
 
   void _onValue(List<int> bytes) {
@@ -345,6 +438,7 @@ class KomBle {
   void _onConn(BluetoothConnectionState s) {
     if (s != BluetoothConnectionState.disconnected || _opening) return;
     _write = null;
+    _ota = null;
     _failPending();
     if (saved.value == null) return;
     link.value = KomLink.lost;
@@ -383,6 +477,7 @@ class KomBle {
     await _notifySub?.cancel();
     _notifySub = null;
     _write = null;
+    _ota = null;
     _failPending();
     final d = _device;
     _device = null;
