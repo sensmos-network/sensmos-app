@@ -88,6 +88,10 @@ class KomChat extends ChangeNotifier {
 
   List<KomChatMsg> messages(String conv) => _msgs[conv] ?? const [];
 
+  // Każda nowa wiadomość w rozmowie (przychodząca i moja) — dla mostu Meshtastic/MeshCore (mesh_bridge.dart).
+  final _added = StreamController<(String, KomChatMsg)>.broadcast();
+  Stream<(String, KomChatMsg)> get added => _added.stream;
+
   /// conv: 'c:<id8>' (kontakt) albo 'g:<gid8>' (grupa).
   DateTime? lastAt(String conv) => (_msgs[conv]?.isNotEmpty ?? false) ? _msgs[conv]!.last.at : null;
 
@@ -385,6 +389,7 @@ class KomChat extends ChangeNotifier {
   void _add(String conv, KomChatMsg msg) {
     (_msgs[conv] ??= []).add(msg);
     _seen.add(msg.id);
+    if (!_added.isClosed) _added.add((conv, msg));
     unawaited(_saveConv(conv));
     notifyListeners();
   }

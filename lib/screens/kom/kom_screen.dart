@@ -11,9 +11,11 @@ import '../../app_shell.dart';
 import '../../core/core_bloc.dart';
 import '../../services/kom_ble.dart';
 import '../../services/kom_chat.dart';
+import '../../services/mesh_bridge.dart';
 import '../../services/wallet_service.dart';
 import '../nodes/ldev_chat_screen.dart';
 import 'kom_add_screen.dart';
+import 'kom_bridge.dart';
 import 'kom_chats.dart';
 import 'kom_device.dart';
 import 'kom_groups.dart';
@@ -43,6 +45,7 @@ class _KomScreenState extends State<KomScreen> {
     _fetchLdevs();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) KomChat.instance.start(context.read<WalletService>(), _kom);
+      MeshBridge.instance.load();
     });
   }
 
@@ -213,16 +216,17 @@ class _KomScreenState extends State<KomScreen> {
   Widget build(BuildContext context) => ValueListenableBuilder<KomSaved?>(
         valueListenable: _kom.saved,
         builder: (_, s, __) => DefaultTabController(
-          length: 4,
+          length: 5,
           child: Scaffold(
             appBar: _appBar(bottom: TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [
-              Tab(text: tr('Rozmowy')), Tab(text: tr('Grupy')), Tab(text: tr('W pobliżu')), Tab(text: tr('Urządzenie')),
+              Tab(text: tr('Rozmowy')), Tab(text: tr('Grupy')), Tab(text: tr('Mosty')), Tab(text: tr('W pobliżu')), Tab(text: tr('Urządzenie')),
             ])),
             body: Column(children: [
               if (s != null) _linkBar(s),
               Expanded(child: TabBarView(children: [
                 KomChatsTab(kom: _kom),
                 const KomGroupsTab(),
+                const KomBridgeTab(),
                 KomNearList(kom: _kom),
                 s == null ? _addView() : KomDevice(kom: _kom, onPaired: _fetchLdevs, footer: _internet()),
               ])),
