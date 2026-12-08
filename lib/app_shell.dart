@@ -23,6 +23,9 @@ import 'services/node_service.dart';
 import 'screens/wallet/wallet_screen.dart';
 import 'screens/settings/settings_screen.dart';
 import 'screens/settings/update_check.dart' show kPlayStore;
+import 'screens/settings/modules_screen.dart';
+import 'screens/pro/pro_screen.dart';
+import 'services/app_modules.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
@@ -69,6 +72,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadLocal().then((_) => _fetchInbox());
+    AppModules.enabled.addListener(_modsChanged);
+    AppModules.load().then((_) {
+      if (!mounted) return;
+      setState(() {});
+      // Pierwszy start: wybór modułów (wstecz zablokowane, „Dalej" zapisuje i zamyka).
+      if (!AppModules.chosen) {
+        Navigator.push(context, MaterialPageRoute(fullscreenDialog: true,
+            builder: (_) => const PopScope(canPop: false, child: ModulesScreen(first: true))));
+      }
+    });
     // Po wejściu do panelu zarejestruj token FCM w BE podpisem walleta (fire-and-forget).
     // Przebudowa 2026-08-24: tokeny mieszkają w BE, nie na nodach — dzięki temu BE umie
     // powiadomić także o MARTWYM nodzie (LoRa awaryjne), a rotacja tokenu nie wymaga LAN.
@@ -98,7 +111,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final conv = PushService.komOpen.value;
     if (conv == null || !mounted) return;
     PushService.komOpen.value = null;
-    setState(() => _index = 1);
+    final ki = _tabs(AppModules.enabled.value).indexOf(_tKom);
+    if (ki < 0) return;   // moduł Komunikator schowany
+    setState(() => _index = ki);
     final id = conv.substring(2);
     final chat = KomChat.instance;
     unawaited(chat.pollBox());
@@ -110,9 +125,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
+  /// Zmiana modułów: zostań na tej samej zakładce, jeśli nadal jest; inaczej pierwsza.
+  String? _current;
+  void _modsChanged() {
+    if (!mounted) return;
+    final tabs = _tabs(AppModules.enabled.value);
+    setState(() => _index = _current != null && tabs.contains(_current) ? tabs.indexOf(_current!) : 0);
+  }
+
   @override
   void dispose() {
     PushService.komOpen.removeListener(_komOpen);
+    AppModules.enabled.removeListener(_modsChanged);
     WidgetsBinding.instance.removeObserver(this);
     _fcmSub?.cancel();
     _refetch?.cancel();
@@ -298,26 +322,42 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     );
   }
 
-  final _screens = const [
-    NodesScreen(),
-    KomScreen(),
-    WalletScreen(),
-    SettingsScreen(),
+  /// Zakładki zależą od modułów (AppModules): schowany moduł znika z paska. Portfel/Konto
+  /// i Ustawienia są zawsze. Kolejność stała, więc indeksy liczymy z listy kluczy.
+  static const _tNodes = 'node', _tKom = 'kom', _tPro = 'pro', _tWallet = 'wallet', _tSettings = 'settings';
+  List<String> _tabs(Set<String> mods) => [
+    if (mods.contains(AppModules.node) || mods.contains(AppModules.ha)) _tNodes,
+    if (mods.contains(AppModules.kom)) _tKom,
+    if (mods.contains(AppModules.pro)) _tPro,
+    _tWallet,
+    _tSettings,
   ];
+
+  static const _screenFor = <String, Widget>{
+    _tNodes: NodesScreen(),
+    _tKom: KomScreen(),
+    _tPro: ProScreen(),
+    _tWallet: WalletScreen(),
+    _tSettings: SettingsScreen(),
+  };
 
   /// Pierwsza zakładka nazywa się „Nody" tylko wtedy, gdy jakieś są. Konto założone drogą
   /// „tylko portfel" ma tam wyłącznie Storage, a podpis obiecujący nody był po prostu nieprawdą.
-  List<(IconData, IconData, String)> _items(bool hasNodes) => [
-    hasNodes
+  (IconData, IconData, String) _item(String t, bool hasNodes) => switch (t) {
+    _tNodes => hasNodes
         ? (Icons.sensors_outlined, Icons.sensors, 'Nody')
         : (Icons.home_outlined, Icons.home, 'Start'),
-    (Icons.forum_outlined, Icons.forum, 'Komunikator'),
-    (Icons.account_balance_wallet_outlined, Icons.account_balance_wallet, kPlayStore ? 'Konto' : 'Portfel'),
-    (Icons.settings_outlined, Icons.settings, 'Ustawienia'),
-  ];
+    _tKom => (Icons.forum_outlined, Icons.forum, 'Komunikator'),
+    _tPro => (Icons.engineering_outlined, Icons.engineering, 'Instalator'),
+    _tWallet => (Icons.account_balance_wallet_outlined, Icons.account_balance_wallet, kPlayStore ? 'Konto' : 'Portfel'),
+    _ => (Icons.settings_outlined, Icons.settings, 'Ustawienia'),
+  };
 
   @override
   Widget build(BuildContext context) {
+    final tabs = _tabs(AppModules.enabled.value);
+    final index = _index.clamp(0, tabs.length - 1);
+    _current = tabs[index];
     final bell = _unread > 0 || _inbox.isNotEmpty || _pushBroken;
     // Po klatce, bo paski zakładek słuchają tej wartości i przebudowa w trakcie budowania
     // wywala framework.
@@ -326,7 +366,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
     return Scaffold(
       body: Stack(children: [
-        IndexedStack(index: _index, children: _screens),
+        IndexedStack(index: index, children: [for (final t in tabs) KeyedSubtree(key: ValueKey(t), child: _screenFor[t]!)]),
         // Dzwoneczek na wierzchu — teal z licznikiem gdy są nieprzeczytane, przygaszony
         // gdy skrzynka ma tylko przeczytane; klik = skrzynka z treściami. Pokazujemy go
         // także przy zerwanej rejestracji, bo inaczej user z pustą skrzynką nie miałby
@@ -370,8 +410,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       // DefaultTextStyle w swoim Material, więc „Communicator” łamał się na dwie linie. Tu etykieta
       // ma jedną linię z wielokropkiem, czcionka bez zmian; wygląd jak Material 3 (pastylka pod ikoną).
       bottomNavigationBar: _BottomBar(
-        items: _items(context.watch<NodeService>().nodes.isNotEmpty),
-        index: _index,
+        items: [for (final t in tabs) _item(t, context.watch<NodeService>().nodes.isNotEmpty)],
+        index: index,
         onTap: (i) => setState(() => _index = i),
       ),
     );

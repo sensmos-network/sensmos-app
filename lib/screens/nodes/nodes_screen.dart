@@ -36,6 +36,7 @@ import '../integrations/link_report_screen.dart';
 import '../integrations/lan_panels_screen.dart';
 import '../integrations/store_screen.dart';
 import '../integrations/ha_settings_screen.dart';
+import '../../services/app_modules.dart';
 import '../../services/integrations/integration_kind.dart';
 import '../../services/integrations/integration_store.dart';
 import '../../services/pairing_service.dart';
@@ -1767,12 +1768,14 @@ class _NodesScreenState extends State<NodesScreen> {
             label: Text(tr('Dodaj node')),
             style: FilledButton.styleFrom(backgroundColor: AppTheme.teal, foregroundColor: AppTheme.bg),
           )),
+          if (AppModules.on(AppModules.ha)) ...[
           const SizedBox(height: 8),
           Center(child: TextButton.icon(
             onPressed: _addHubSheet,
             icon: const Icon(Icons.home_outlined, size: 18),
             label: Text(tr('Mam Home Assistanta — nod bez płytki')),
           )),
+          ],
           if (!StoreCardPref.hidden.value &&
               context.read<CoreBloc>().state.wallet != null) ...[
             const SizedBox(height: 28),

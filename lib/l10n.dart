@@ -1809,6 +1809,22 @@ const Map<String, String> _enMap = {
   "Włącz Bluetooth w radiu Meshtastic. Przy pierwszym połączeniu telefon zapyta o PIN: jest na ekranie radia (bez ekranu zwykle 123456). Apka Meshtastic nie może być w tym czasie połączona z radiem.": "Turn on Bluetooth on the Meshtastic radio. On the first connection the phone asks for a PIN: it is on the radio screen (usually 123456 without a screen). The Meshtastic app must not be connected to the radio at the same time.",
   "Łącz też Meshtastic z MeshCore": "Also link Meshtastic with MeshCore",
   "Łączę…": "Connecting…",
+  // Moduły i tryb instalatora (1.7.1)
+  "Co chcesz robić w Sensmosie?": "What do you want to do with Sensmos?",
+  "Moduły": "Modules",
+  "Wybierz moduły. Schowane znikną z nawigacji, możesz je włączyć w każdej chwili w Ustawieniach.": "Pick your modules. Hidden ones disappear from the navigation; you can turn them back on any time in Settings.",
+  "Node": "Node",
+  "nody Sensmos, czujniki, LoRa, terminal i tunel": "Sensmos nodes, sensors, LoRa, terminal and tunnel",
+  "wiadomości przez sieć Sensmos, mosty Meshtastic i MeshCore": "messages over the Sensmos network, Meshtastic and MeshCore bridges",
+  "Sensmos Hub i integracja z Home Assistantem": "Sensmos Hub and the Home Assistant integration",
+  "Tryb instalatora": "Installer mode",
+  "nadzór Home Assistantów klientów (Sensmos Pro), za darmo do 10 obiektów": "monitor your clients' Home Assistant setups (Sensmos Pro), free up to 10 sites",
+  "Instalator": "Installer",
+  "Zapisz plik": "Save file",
+  "Zapisano plik": "File saved",
+  "Nie udało się zapisać pliku": "Could not save the file",
+  "Brak połączenia z sensmos.com": "No connection to sensmos.com",
+  "Node, Komunikator, Home Assistant, tryb instalatora": "Node, Communicator, Home Assistant, installer mode",
 };
 
 /// Nadpisania niemieckie. Brak wpisu → fallback EN → klucz (PL).
@@ -3567,4 +3583,20 @@ const Map<String, String> _deMap = {
   "Włącz Bluetooth w radiu Meshtastic. Przy pierwszym połączeniu telefon zapyta o PIN: jest na ekranie radia (bez ekranu zwykle 123456). Apka Meshtastic nie może być w tym czasie połączona z radiem.": "Schalte Bluetooth am Meshtastic-Funkgerät ein. Beim ersten Verbinden fragt das Handy nach einer PIN: Sie steht auf dem Display des Funkgeräts (ohne Display meist 123456). Die Meshtastic-App darf nicht gleichzeitig mit dem Funkgerät verbunden sein.",
   "Łącz też Meshtastic z MeshCore": "Auch Meshtastic mit MeshCore verbinden",
   "Łączę…": "Verbinde…",
+  // Moduły i tryb instalatora (1.7.1)
+  "Co chcesz robić w Sensmosie?": "Was möchtest du mit Sensmos machen?",
+  "Moduły": "Module",
+  "Wybierz moduły. Schowane znikną z nawigacji, możesz je włączyć w każdej chwili w Ustawieniach.": "Wähle deine Module. Ausgeblendete verschwinden aus der Navigation; du kannst sie jederzeit in den Einstellungen wieder einschalten.",
+  "Node": "Node",
+  "nody Sensmos, czujniki, LoRa, terminal i tunel": "Sensmos-Nodes, Sensoren, LoRa, Terminal und Tunnel",
+  "wiadomości przez sieć Sensmos, mosty Meshtastic i MeshCore": "Nachrichten über das Sensmos-Netz, Meshtastic- und MeshCore-Brücken",
+  "Sensmos Hub i integracja z Home Assistantem": "Sensmos Hub und die Home-Assistant-Integration",
+  "Tryb instalatora": "Installateur-Modus",
+  "nadzór Home Assistantów klientów (Sensmos Pro), za darmo do 10 obiektów": "Home-Assistant-Anlagen deiner Kunden überwachen (Sensmos Pro), kostenlos bis 10 Objekte",
+  "Instalator": "Installateur",
+  "Zapisz plik": "Datei speichern",
+  "Zapisano plik": "Datei gespeichert",
+  "Nie udało się zapisać pliku": "Datei konnte nicht gespeichert werden",
+  "Brak połączenia z sensmos.com": "Keine Verbindung zu sensmos.com",
+  "Node, Komunikator, Home Assistant, tryb instalatora": "Node, Kommunikator, Home Assistant, Installateur-Modus",
 };

@@ -10,6 +10,7 @@ import 'nodes_location_screen.dart';
 import 'logs_screen.dart';
 import 'update_check.dart';
 import 'tester_screen.dart';
+import 'modules_screen.dart';
 import '../../widgets/idea_sheet.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -41,6 +42,14 @@ class SettingsScreen extends StatelessWidget {
           // Aplikacja
           _section(tr('Aplikacja')),
           Card(child: Column(children: [
+            _tile(
+              context,
+              icon: Icons.dashboard_customize_outlined,
+              title: tr('Moduły'),
+              sub: tr('Node, Komunikator, Home Assistant, tryb instalatora'),
+              builder: (_) => const ModulesScreen(),
+            ),
+            const Divider(color: AppTheme.border, height: 1),
             ListTile(
               leading: const Icon(Icons.language, color: AppTheme.teal),
               title: Text(tr('Język'), style: const TextStyle(color: AppTheme.text)),
