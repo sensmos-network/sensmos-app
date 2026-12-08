@@ -42,6 +42,11 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- Skrot z ikony apki: Instalator (sensmos://open?kind=pro) -->
+            <meta-data
+              android:name="android.app.shortcuts"
+              android:resource="@xml/shortcuts"
+              />
             <!-- Skróty z widgetu na pulpicie: sensmos://open?kind=ha|term|app -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

@@ -93,8 +93,16 @@ class _NodesScreenState extends State<NodesScreen> {
       if (++_tick % 3 == 0) { _fetchBalance(); _fetchStorePkg(); }
     });
     // Skróty z widgetu na pulpicie — przy starcie i przy każdym kolejnym stuknięciu.
-    DeepLinkService.initial().then((l) { if (l != null) _handleLink(l); });
-    DeepLinkService.listen(_handleLink);
+    DeepLinkService.pending.addListener(_onLink);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onLink());
+  }
+
+  /// Link czekający w DeepLinkService (skrót Instalatora obsługuje AppShell, nie my).
+  void _onLink() {
+    final l = DeepLinkService.pending.value;
+    if (l == null || !mounted || DeepLinkService.kindOf(l) == 'pro') return;
+    DeepLinkService.pending.value = null;
+    _handleLink(l);
   }
 
 
@@ -260,6 +268,7 @@ class _NodesScreenState extends State<NodesScreen> {
   void dispose() {
     _poll?.cancel();
     StoreCardPref.hidden.removeListener(_onStorePref);
+    DeepLinkService.pending.removeListener(_onLink);
     super.dispose();
   }
 

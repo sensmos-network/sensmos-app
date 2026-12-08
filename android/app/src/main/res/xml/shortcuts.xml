@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Skrot z ikony apki (przytrzymanie / przypiecie na pulpit): od razu panel instalatora.
+     Apka po sensmos://open?kind=pro wlacza modul Instalator, jesli byl schowany. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="pro"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_pro"
+        android:shortcutShortLabel="@string/shortcut_pro_short"
+        android:shortcutLongLabel="@string/shortcut_pro_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.zkv.sensmos"
+            android:targetClass="com.zkv.sensmos.MainActivity"
+            android:data="sensmos://open?kind=pro" />
+    </shortcut>
+</shortcuts>

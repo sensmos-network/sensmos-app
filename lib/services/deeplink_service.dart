@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Skróty z widgetu na pulpicie: `sensmos://open?kind=ha|term|app`.
@@ -6,6 +7,21 @@ import 'package:flutter/services.dart';
 /// już apka (który node, czy jest sparowany, czy ma token ownera).
 class DeepLinkService {
   static const _ch = MethodChannel('sensmos/deeplink');
+
+  /// Ostatni nieobsłużony link. Kanał ma jednego odbiorcę (AppShell, przez [start]), a ekrany
+  /// słuchają tego notifiera i zerują go po obsłużeniu. Dzięki temu link czeka, aż ekran, który
+  /// go obsługuje, się zbuduje (np. Nody za schowanym modułem albo jeszcze nie wczytane).
+  static final ValueNotifier<String?> pending = ValueNotifier(null);
+  static bool _started = false;
+
+  /// Uruchom odbiór: link startowy i kolejne. Wołane raz, z AppShell.
+  static Future<void> start() async {
+    if (_started) return;
+    _started = true;
+    listen((l) => pending.value = l);
+    final l = await initial();
+    if (l != null) pending.value = l;
+  }
 
   /// Adres, z którym apka wstała (albo null). Zwracany JEDEN raz.
   static Future<String?> initial() async {

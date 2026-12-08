@@ -5,4 +5,6 @@
     <string name="widget_cfg_term">Terminal SSH</string>
     <string name="widget_cfg_label">Pokaż napis „Sensmos”</string>
     <string name="widget_cfg_save">Dodaj widget</string>
+    <string name="shortcut_pro_short">Instalator</string>
+    <string name="shortcut_pro_long">Otwórz panel instalatora</string>
 </resources>

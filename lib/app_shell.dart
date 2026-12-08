@@ -26,6 +26,7 @@ import 'screens/settings/update_check.dart' show kPlayStore;
 import 'screens/settings/modules_screen.dart';
 import 'screens/pro/pro_screen.dart';
 import 'services/app_modules.dart';
+import 'services/deeplink_service.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
@@ -73,9 +74,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _loadLocal().then((_) => _fetchInbox());
     AppModules.enabled.addListener(_modsChanged);
-    AppModules.load().then((_) {
+    AppModules.load().then((_) async {
       if (!mounted) return;
       setState(() {});
+      // Skróty (widget, skrót Instalatora) dopiero po wczytaniu modułów, żeby włączenie
+      // Instalatora ze skrótu nie zostało nadpisane przez load().
+      DeepLinkService.pending.addListener(_proLink);
+      await DeepLinkService.start();
+      _proLink();
+      if (!mounted) return;
       // Pierwszy start: wybór modułów (wstecz zablokowane, „Dalej" zapisuje i zamyka).
       if (!AppModules.chosen) {
         Navigator.push(context, MaterialPageRoute(fullscreenDialog: true,
@@ -125,6 +132,19 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
+  /// Skrót „Instalator” z ikony apki: włącz moduł, jeśli schowany, i przejdź na jego zakładkę.
+  Future<void> _proLink() async {
+    final l = DeepLinkService.pending.value;
+    if (l == null || !mounted || DeepLinkService.kindOf(l) != 'pro') return;
+    DeepLinkService.pending.value = null;
+    if (!AppModules.on(AppModules.pro) || !AppModules.chosen) {
+      await AppModules.save({...AppModules.enabled.value, AppModules.pro});
+    }
+    if (!mounted) return;
+    final tabs = _tabs(AppModules.enabled.value);
+    setState(() { _current = _tPro; _index = tabs.indexOf(_tPro); });
+  }
+
   /// Zmiana modułów: zostań na tej samej zakładce, jeśli nadal jest; inaczej pierwsza.
   String? _current;
   void _modsChanged() {
@@ -137,6 +157,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void dispose() {
     PushService.komOpen.removeListener(_komOpen);
     AppModules.enabled.removeListener(_modsChanged);
+    DeepLinkService.pending.removeListener(_proLink);
     WidgetsBinding.instance.removeObserver(this);
     _fcmSub?.cancel();
     _refetch?.cancel();
