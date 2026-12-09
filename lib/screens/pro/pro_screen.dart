@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 import '../../theme.dart';
 import '../../l10n.dart';
 
@@ -77,6 +78,50 @@ class _ProScreenState extends State<ProScreen> with AutomaticKeepAliveClientMixi
         },
       ))
       ..loadRequest(Uri.parse(_home));
+    // Okienka alert/confirm/prompt panelu (restart HA, usuń obiekt, zmień nazwę, wyloguj…)
+    // rysujemy sami, żeby nie zależeć od domyślnego zachowania WebView.
+    _web.setOnJavaScriptAlertDialog((r) => _jsDialog(r.message));
+    _web.setOnJavaScriptConfirmDialog((r) async => await _jsDialog(r.message, cancel: true) != null);
+    _web.setOnJavaScriptTextInputDialog((r) async =>
+        await _jsDialog(r.message, cancel: true, input: r.defaultText ?? '') ?? '');
+    // <input type=file> (np. „Mam konto” → plik klucza sensmos-pro-key.json na nowym telefonie):
+    // webview_flutter na Androidzie bez tego handlera nic nie otwiera.
+    final p = _web.platform;
+    if (p is AndroidWebViewController) p.setOnShowFileSelector(_pickFiles);
+  }
+
+  /// Okno dialogowe JS. Zwraca null przy „Anuluj”, inaczej tekst pola (albo '' bez pola).
+  Future<String?> _jsDialog(String msg, {bool cancel = false, String? input}) async {
+    if (!mounted) return cancel ? null : '';
+    final ctl = input == null ? null : TextEditingController(text: input);
+    final r = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(msg),
+          if (ctl != null) ...[const SizedBox(height: 12), TextField(controller: ctl, autofocus: true)],
+        ]),
+        actions: [
+          if (cancel) TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Anuluj'))),
+          TextButton(onPressed: () => Navigator.pop(ctx, ctl?.text ?? ''), child: Text(tr('OK'))),
+        ],
+      ),
+    );
+    ctl?.dispose();
+    return r;
+  }
+
+  /// Wybór pliku dla <input type=file>: lista URI (file://) plików z cache file_pickera.
+  Future<List<String>> _pickFiles(FileSelectorParams params) async {
+    try {
+      final r = await FilePicker.platform.pickFiles(
+          allowMultiple: params.mode == FileSelectorMode.openMultiple, type: FileType.any);
+      if (r == null) return [];
+      return [for (final f in r.files) if (f.path != null) Uri.file(f.path!).toString()];
+    } catch (_) {
+      return [];
+    }
   }
 
   Future<void> _save(String msg) async {
