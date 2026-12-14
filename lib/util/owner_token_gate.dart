@@ -73,3 +73,6 @@ Future<String?> _askPassword(BuildContext context) => showDialog<String>(
 
 void _toast(BuildContext context, String msg) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+
+/// To samo okno hasła portfela dla innych ekranów (np. rejestracja telefonu jako noda pomiarowego).
+Future<String?> askWalletPassword(BuildContext context) => _askPassword(context);

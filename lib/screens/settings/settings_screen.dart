@@ -11,6 +11,8 @@ import 'logs_screen.dart';
 import 'update_check.dart';
 import 'tester_screen.dart';
 import 'modules_screen.dart';
+import 'phone_probe_screen.dart';
+import '../../services/app_modules.dart';
 import '../../widgets/idea_sheet.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -39,6 +41,24 @@ class SettingsScreen extends StatelessWidget {
             const SizedBox(height: 16),
           ],
 
+          // Pomiary sieci (moduł): telefon jako nod pomiarowy UpFromWhere
+          ValueListenableBuilder<Set<String>>(
+            valueListenable: AppModules.enabled,
+            builder: (context, mods, _) => !mods.contains(AppModules.probe)
+                ? const SizedBox.shrink()
+                : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    _section(tr('Pomiary sieci')),
+                    Card(child: _tile(
+                      context,
+                      icon: Icons.network_check,
+                      title: tr('Telefon jako nod pomiarowy'),
+                      sub: tr('pingi, trasy i prędkość internetu z domu, tylko Wi-Fi i ładowanie'),
+                      builder: (_) => const PhoneProbeScreen(),
+                    )),
+                    const SizedBox(height: 16),
+                  ]),
+          ),
+
           // Aplikacja
           _section(tr('Aplikacja')),
           Card(child: Column(children: [
@@ -46,7 +66,7 @@ class SettingsScreen extends StatelessWidget {
               context,
               icon: Icons.dashboard_customize_outlined,
               title: tr('Moduły'),
-              sub: tr('Node, Komunikator, Home Assistant, tryb instalatora'),
+              sub: tr('Node, Komunikator, Home Assistant, tryb instalatora, pomiary sieci'),
               builder: (_) => const ModulesScreen(),
             ),
             const Divider(color: AppTheme.border, height: 1),

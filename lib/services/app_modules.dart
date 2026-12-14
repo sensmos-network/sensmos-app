@@ -10,7 +10,10 @@ class AppModules {
   static const kom = 'kom';
   static const ha = 'ha';
   static const pro = 'pro';
-  static const all = [node, kom, ha, pro];
+  /// Pomiary sieci: telefon jako nod pomiarowy UpFromWhere (tylko Wi-Fi + ładowanie).
+  /// Domyślnie wyłączony: włączenie modułu tylko pokazuje ekran, pomiary rusza osobna zgoda.
+  static const probe = 'probe';
+  static const all = [node, kom, ha, pro, probe];
   /// Domyślnie jak przed modułami: wszystko oprócz instalatora.
   static const defaults = {node, kom, ha};
 

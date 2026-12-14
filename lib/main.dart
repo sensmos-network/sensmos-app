@@ -22,6 +22,8 @@ import 'services/attest_service.dart';
 import 'services/push_service.dart';
 import 'screens/onboarding/onboarding_screen.dart';
 import 'app_shell.dart';
+import 'package:workmanager/workmanager.dart';
+import 'services/phone_probe/probe_service.dart';
 
 // Handler powiadomień w tle (musi być top-level)
 @pragma('vm:entry-point')
@@ -45,6 +47,10 @@ Future<void> main() async {
     await Firebase.initializeApp();
     FirebaseMessaging.onBackgroundMessage(_fcmBackground);
   } catch (_) {}
+  // Pomiary sieci w tle (moduł „Pomiary sieci"). Bez zgody nic nie jest zaplanowane.
+  if (Platform.isAndroid) {
+    try { await Workmanager().initialize(phoneProbeDispatcher); } catch (_) {}
+  }
   runApp(const SensmosApp());
 }
 

@@ -1,7 +1,7 @@
 name: sensmos_app
 description: SENSMOS — sieć inteligentnych czujników
 publish_to: 'none'
-version: 1.7.2+149
+version: 1.7.3+150
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -76,6 +76,10 @@ dependencies:
   # Wersja aplikacji czytana z pakietu — patrz Config.initVersion (koniec z ręczną stałą)
   package_info_plus: ^8.0.0
   cryptography: ^2.9.0
+  # Pomiary sieci (telefon jako nod UpFromWhere): przebieg w tle tylko na Wi-Fi i przy ładowaniu
+  workmanager: ^0.10.10
+  battery_plus: ^7.1.2
+  connectivity_plus: ^7.3.1   # 7.3.2 wymaga dbus 0.8, battery_plus jeszcze 0.7
   cryptography_flutter: ^2.3.4
 
 dev_dependencies:

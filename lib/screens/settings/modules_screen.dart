@@ -19,6 +19,7 @@ class _ModulesScreenState extends State<ModulesScreen> {
     AppModules.kom: (Icons.forum, 'Komunikator', 'wiadomości przez sieć Sensmos, mosty Meshtastic i MeshCore'),
     AppModules.ha: (Icons.home_outlined, 'Home Assistant', 'Sensmos Hub i integracja z Home Assistantem'),
     AppModules.pro: (Icons.engineering_outlined, 'Tryb instalatora', 'nadzór Home Assistantów klientów (Sensmos Pro), za darmo do 10 obiektów'),
+    AppModules.probe: (Icons.network_check, 'Pomiary sieci', 'telefon mierzy internet dla UpFromWhere, tylko na Wi-Fi i podczas ładowania'),
   };
 
   void _toggle(String m, bool v) => setState(() => v ? _sel.add(m) : _sel.remove(m));
