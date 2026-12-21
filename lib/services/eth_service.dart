@@ -4,12 +4,14 @@ import 'package:http/http.dart' as http;
 import 'package:wallet/wallet.dart' show EthereumAddress, EtherAmount;
 import 'package:web3dart/web3dart.dart';
 import '../config.dart';
+import 'rpc_failover.dart';
 
 /// EthService — interakcja on-chain z kontraktem GALU na Polygon (model v9).
 /// SensmosRewardPool = token ERC-20 + pula nagród w JEDNYM kontrakcie.
 /// Salda (MATIC/GALU), approve, deposit, claim (cumulative). Klucz z WalletService.
 class EthService {
-  final Web3Client _client = Web3Client(Config.polygonRpc, http.Client());
+  final Web3Client _client =
+      Web3Client(Config.polygonRpc, RpcFailoverClient(Config.polygonRpcs, http.Client()));
 
   static const int _chainId = 137; // Polygon PoS
 
@@ -155,10 +157,14 @@ class EthService {
   /// rzuca TimeoutException po przekroczeniu czasu.
   Future<bool> waitReceipt(String hash,
       {Duration timeout = const Duration(seconds: 90)}) async {
+    // Tx już jest w sieci, więc błąd odczytu receiptu (węzeł bez archiwum, limit, chwilowy brak
+    // sieci) nie może wyglądać jak nieudana wysyłka: pytamy dalej do końca czasu.
     final deadline = DateTime.now().add(timeout);
     while (DateTime.now().isBefore(deadline)) {
-      final r = await _client.getTransactionReceipt(hash);
-      if (r != null) return r.status ?? true;
+      try {
+        final r = await _client.getTransactionReceipt(hash);
+        if (r != null) return r.status ?? true;
+      } catch (_) {}
       await Future.delayed(const Duration(seconds: 3));
     }
     throw Exception('Timeout — tx $hash niepotwierdzona');

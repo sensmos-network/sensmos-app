@@ -51,5 +51,12 @@ class Config {
 
   // Polygon mainnet â€” kontrakt GALU (SensmosRewardPool = token + pula nagrĂłd).
   static const String polygonRpc  = 'https://polygon-bor-rpc.publicnode.com';
+  // Zapasowe publiczne węzły (RpcFailoverClient): gdy jeden odrzuci zapytanie, idzie następny.
+  static const List<String> polygonRpcs = [
+    polygonRpc,
+    'https://polygon.drpc.org',
+    'https://1rpc.io/matic',
+    'https://polygon-rpc.com',
+  ];
   static const String rewardPool  = '0x9d797D0E642D9EADdbDbD34ACFCFd07bf0043c6C';
 }
