@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:http/http.dart' as http;
@@ -29,6 +31,9 @@ class _StoreScreenState extends State<StoreScreen> {
       256; // pobranie na telefon idzie przez pamięć (SAF bez strumienia)
 
   StoreRelay? _relay;
+  WeeklyRestore? _weekly;
+  Timer? _weeklyTimer;
+  String? _testingId;
   cg.SimpleKeyPair?
       _box; // skrzynka właściciela — prywatna połowa, z podpisu portfela
   Uint8List? _boxSeed; // to samo ziarno — jedyne, co przechodzi do izolatu tła
@@ -66,6 +71,7 @@ class _StoreScreenState extends State<StoreScreen> {
 
   @override
   void dispose() {
+    _weeklyTimer?.cancel();
     _relay?.dispose();
     super.dispose();
   }
@@ -87,13 +93,24 @@ class _StoreScreenState extends State<StoreScreen> {
       _boxSeed = StoreCrypto.boxSeed(_hex(sig));
       _box = await StoreCrypto.boxFromSeed(_boxSeed!);
       _boxPub = await _box!.extractPublicKey();
+      if (!mounted) return;
       _relay = StoreRelay(
           owner: owner,
           signMessage: wallet.signMessage,
           boxPub: StoreCrypto.pubHex(_boxPub!),
           beUrl: Config.beUrl);
       await _relay!.connect();
+      if (!mounted) return;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final key = WeeklyRestore.key(owner);
+        _weekly = WeeklyRestore(prefs.getString(key), (v) => prefs.setString(key, v));
+      } catch (_) {
+        _snack(tr('Nie udało się zapisać ustawień testu.'));
+      }
+      if (!mounted) return;
       await _loadPackage();
+      if (mounted) await _scheduleWeekly();
     } catch (e) {
       if (mounted) setState(() => _error = _powod(e));
     }
@@ -287,6 +304,7 @@ class _StoreScreenState extends State<StoreScreen> {
   }
 
   void _wejdz(String folder) {
+    if (_busy != null || _dociagam) return;
     setState(() {
       _folder = folder;
       _items = const [];
@@ -499,6 +517,109 @@ class _StoreScreenState extends State<StoreScreen> {
     });
   }
 
+  String _testMessage(RestoreResult result) {
+    switch (result.status) {
+      case RestoreStatus.ok:
+        return tr('Test odtworzenia OK');
+      case RestoreStatus.integrityFailed:
+        return tr('Błąd integralności pliku');
+      case RestoreStatus.downloadFailed:
+        if (result.failedNodes.isNotEmpty) {
+          return tr('Błąd pobierania. Nody uczestniczące w próbie · %s',
+              [result.failedNodes.join(', ')]);
+        }
+        return [
+          tr('Pobieranie nie powiodło się. Nod nieznany.'),
+          if (result.packageNodes.isNotEmpty)
+            tr('Nody pakietu · %s', [result.packageNodes.join(', ')]),
+        ].join(' ');
+    }
+  }
+
+  Future<void> _testRestore(Map<String, dynamic> it) async {
+    if (_busy != null) return;
+    _testingId = it['id'] as String;
+    await _run(tr('Testuję odtworzenie…'), () async {
+      try {
+        final result = await _relay!.testRestore(it['id'] as String, _box!,
+            wrappedKey: it['wrapped_key'] as String? ?? '',
+            size: _n(it['size_b']).toInt(),
+            packageNodes: (_pkg?['sellers'] as List? ?? const []).whereType<String>(),
+            onProgress: _setProgress);
+        _snack('${_nazwaPliku(it)} · ${_testMessage(result)}');
+      } catch (_) {
+        _snack(tr('Nie udało się wykonać testu odtworzenia.'));
+      } finally {
+        _testingId = null;
+      }
+    });
+  }
+
+  Future<void> _scheduleWeekly() async {
+    _weeklyTimer?.cancel();
+    if (_weekly?.enabled != true) return;
+    _weeklyTimer = Timer.periodic(const Duration(minutes: 1), (_) => _tryWeekly());
+    await _tryWeekly();
+  }
+
+  Future<void> _tryWeekly() async {
+    final weekly = _weekly;
+    final count = _n(_pkg?['files']).toInt();
+    if (!mounted || weekly == null || !weekly.due(DateTime.now()) ||
+        count <= 0 || _busy != null || _dociagam || _relay?.zywe != true ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    await _run(tr('Testuję odtworzenie…'), () async {
+      try {
+        final result = await weekly.run(_relay!, _box!, count, onProgress: _setProgress);
+        if (result != null) _snack('${result.objectId} · ${_testMessage(result)}');
+      } catch (_) {
+        _snack(tr('Nie udało się wykonać testu odtworzenia.'));
+      }
+    });
+  }
+
+  Future<void> _setWeekly(bool value) async {
+    try {
+      await _weekly!.setEnabled(value);
+      if (!mounted) return;
+      setState(() {});
+      await _scheduleWeekly();
+    } catch (_) {
+      _snack(tr('Nie udało się zapisać ustawień testu.'));
+    }
+  }
+
+  Widget _weeklyTile(WeeklyRestore weekly) {
+    final last = weekly.lastResult;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(
+            child: Text(tr('Cotygodniowy test odtworzenia'),
+                style: const TextStyle(
+                    color: AppTheme.text, fontWeight: FontWeight.w600))),
+        Switch(
+            value: weekly.enabled,
+            activeThumbColor: AppTheme.teal,
+            onChanged: _busy == null ? _setWeekly : null),
+      ]),
+      Text(tr('Pobiera jeden losowy plik teraz i co 7 dni, gdy Dysk jest otwarty.'),
+          style: const TextStyle(
+              color: AppTheme.muted, fontSize: 12, height: 1.35)),
+      if (last != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+              '${weekly.lastRun!.toLocal().toString().split(' ').first} · ${last.objectId}\n${_testMessage(last)}',
+              style: TextStyle(
+                  color: last.status == RestoreStatus.ok ? AppTheme.teal : AppTheme.amber,
+                  fontSize: 12, height: 1.35)),
+        ),
+    ]);
+  }
+
   Future<void> _download(Map<String, dynamic> it) async {
     final size = _n(it['size_b']).toInt();
     if (it['wrapped_key'] == null) {
@@ -591,8 +712,9 @@ class _StoreScreenState extends State<StoreScreen> {
 
   // ── stan/UI ──
   Future<void> _run(String? label, Future<void> Function() body) async {
+    if (!mounted || _busy != null) return;
     setState(() {
-      _busy = label;
+      _busy = label ?? tr('Sprawdzam…');
       _progress = null;
       _error = null;
     });
@@ -876,6 +998,10 @@ class _StoreScreenState extends State<StoreScreen> {
               label: Text(tr('Zmniejsz o 1 GB (−%s GALU/dobę)', [stepGalu])),
               style:
                   OutlinedButton.styleFrom(foregroundColor: AppTheme.muted))),
+      if (_weekly != null) ...[
+        const Divider(height: 24, color: AppTheme.surface),
+        _weeklyTile(_weekly!),
+      ],
       // Archiwum pakuje pomiary Z NODÓW. Bez nodów nie ma czego archiwizować, więc
       // przełącznik byłby ofertą na pusto.
       if (context.watch<NodeService>().nodes.isNotEmpty) ...[
@@ -1070,25 +1196,38 @@ class _StoreScreenState extends State<StoreScreen> {
 
   Widget _fileTile(Map<String, dynamic> it) {
     final name = _nazwaPliku(it);
+    final testing = _testingId == it['id'];
     final copies = _n(it['copies']).toInt();
     final created = DateTime.tryParse('${it['created_at']}')?.toLocal();
     return Card(
       color: AppTheme.card,
       margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        leading:
-            const Icon(Icons.insert_drive_file_outlined, color: AppTheme.teal),
-        title: Text(name,
-            style: const TextStyle(color: AppTheme.text),
-            overflow: TextOverflow.ellipsis),
-        subtitle: Text(
-            '${_mb(_n(it['size_b']))} · ${tr('kopii: %s', [copies])}'
-            '${created != null ? ' · ${created.day}.${created.month.toString().padLeft(2, '0')}' : ''}',
-            style: const TextStyle(color: AppTheme.muted, fontSize: 12)),
-        trailing: const Icon(Icons.download, color: AppTheme.muted, size: 20),
-        onTap: _busy == null ? () => _download(it) : null,
-        onLongPress: _busy == null ? () => _delete(it) : null,
-      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        ListTile(
+          leading: const Icon(Icons.insert_drive_file_outlined, color: AppTheme.teal),
+          title: Text(name,
+              style: const TextStyle(color: AppTheme.text),
+              overflow: TextOverflow.ellipsis),
+          subtitle: Text(
+              '${_mb(_n(it['size_b']))} · ${tr('kopii: %s', [copies])}'
+              '${created != null ? ' · ${created.day}.${created.month.toString().padLeft(2, '0')}' : ''}',
+              style: const TextStyle(color: AppTheme.muted, fontSize: 12)),
+          trailing: const Icon(Icons.download, color: AppTheme.muted, size: 20),
+          onTap: _busy == null ? () => _download(it) : null,
+          onLongPress: _busy == null ? () => _delete(it) : null,
+        ),
+        Padding(
+          padding: const EdgeInsets.only(left: 44, right: 12),
+          child: TextButton.icon(
+            onPressed: _busy == null ? () => _testRestore(it) : null,
+            icon: testing
+                ? SizedBox.square(dimension: 18, child: CircularProgressIndicator(
+                    value: _progress == 1 ? null : _progress, strokeWidth: 2))
+                : const Icon(Icons.verified_outlined, size: 18),
+            label: Text(testing ? tr('Testuję odtworzenie…') : tr('Test odtworzenia')),
+          ),
+        ),
+      ]),
     );
   }
 }
