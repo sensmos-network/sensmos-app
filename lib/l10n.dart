@@ -1242,6 +1242,7 @@ const Map<String, String> _enMap = {
   "Brak powiadomień": "No notifications",
   // ── 1.5.42: plugin Raport łącza ──────────────────────────────
   "Raport łącza": "Connection report",
+  "Jakość łącza w przeglądarce (beta)": "Connection quality in browser (beta)",
   "Łącze": "Link",
   "Okres": "Period",
   "ostatnie %s dni": "last %s days",
@@ -3053,6 +3054,7 @@ const Map<String, String> _deMap = {
   "Brak powiadomień": "Keine Benachrichtigungen",
   // ── 1.5.42: plugin Raport łącza ──────────────────────────────
   "Raport łącza": "Verbindungsbericht",
+  "Jakość łącza w przeglądarce (beta)": "Verbindungsqualität im Browser (Beta)",
   "Łącze": "Verbindung",
   "Okres": "Zeitraum",
   "ostatnie %s dni": "letzte %s Tage",

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 import '../../config.dart';
 import '../../theme.dart';
 import '../../l10n.dart';
@@ -21,6 +22,9 @@ class LinkReportScreen extends StatefulWidget {
 }
 
 class _LinkReportScreenState extends State<LinkReportScreen> {
+  static const _proofEnabled = bool.fromEnvironment('LINK_PROOF_ENABLED') ||
+      String.fromEnvironment('LINK_PROOF_ENABLED') == '1';
+  bool _proofAvailable = false;
   int _days = 30;
   bool _loading = true;
   String? _error;
@@ -45,6 +49,7 @@ class _LinkReportScreenState extends State<LinkReportScreen> {
       final j = jsonDecode(res.body) as Map<String, dynamic>;
       if (!mounted) return;
       setState(() {
+        _proofAvailable = _proofEnabled && j['link_proof'] == true;
         _summary = (j['summary'] as Map?)?.cast<String, dynamic>();
         _episodes = List<Map<String, dynamic>>.from(j['episodes'] ?? []);
         _loading = false;
@@ -149,6 +154,24 @@ class _LinkReportScreenState extends State<LinkReportScreen> {
                   label: Text(tr('Kopiuj raport'), style: const TextStyle(color: Colors.black)),
                 ),
                 const SizedBox(height: 16),
+                if (_proofAvailable && _error == null && _days != 90)
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.open_in_new, size: 18),
+                    label: Text(tr('Jakość łącza w przeglądarce (beta)')),
+                    onPressed: () async {
+                      final uri = Uri.https('sensmos.com', '/v1/link-proof/', {
+                        'days': '$_days', 'lang': L10n.lang,
+                      });
+                      try {
+                        if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+                      } catch (_) {}
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: SelectableText(uri.toString())),
+                        );
+                      }
+                    },
+                  ),
                 if (_episodes.isEmpty && _error == null)
                   Padding(
                     padding: const EdgeInsets.all(24),

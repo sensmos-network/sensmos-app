@@ -1018,6 +1018,7 @@ const Map<String, String> ptMap = {
   "Brak powiadomień": "Sem notificações",
   // ── 1.5.42: plugin Raport łącza ──────────────────────────────
   "Raport łącza": "Relatório de conexão",
+  "Jakość łącza w przeglądarce (beta)": "Qualidade da conexão no navegador (beta)",
   "Okres": "Período",
   "ostatnie %s dni": "últimos %s dias",
   "Przerwy w dostępie do internetu": "Quedas de internet",
