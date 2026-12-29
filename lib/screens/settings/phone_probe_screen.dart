@@ -46,6 +46,7 @@ class _PhoneProbeScreenState extends State<PhoneProbeScreen> {
         'paused' => tr('Pomiary są wstrzymane. Włącz je ponownie, żeby wznowić.'),
         'bad_sig' => tr('Serwer nie przyjął podpisu. Sprawdź datę i godzinę w telefonie.'),
         'other_owner' => tr('Ten telefon jest przypisany do innego konta.'),
+        'id8_taken' => tr('Serwer nie przyjął nowego klucza telefonu mimo kilku prób. Spróbuj ponownie za chwilę.'),
         'rate' => tr('Za dużo prób z tej sieci. Spróbuj za godzinę.'),
         'android_only' => tr('Na razie tylko na Androidzie.'),
         'limit' => tr('Masz już najwięcej telefonów pomiarowych na jedno konto.'),
@@ -57,6 +58,8 @@ class _PhoneProbeScreenState extends State<PhoneProbeScreen> {
     try {
       if (on) {
         final wallet = context.read<WalletService>();
+        // Najpierw konto, potem pytanie o lokalizację: gość bez konta nie dostaje zbędnej zgody.
+        if (!await wallet.exists()) { _msg = _err('no_wallet'); return; }
         if (!await wallet.isUnlocked()) {
           if (!mounted) return;
           final pw = await askWalletPassword(context);

@@ -393,6 +393,8 @@ class _SetupScreenState extends State<SetupScreen> {
         print('[Setup] utracono internet w trakcie rejestracji — countdown reset');
         _startResetCountdown(tr('Utracono połączenie z internetem — nie udało się zarejestrować noda. '
                                 'Telefon musi być online przez cały czas rejestracji.'));
+      } else if (msg.contains('rejestracja_id8')) {
+        _startResetCountdown(tr('Identyfikator tego noda jest już zajęty przez inne urządzenie. Zresetuj node do ustawień fabrycznych (nowy klucz) i dodaj go ponownie. Jeśli to się powtórzy, napisz na contact@sensmos.com.'));
       } else if (msg.contains('rejestracja_backend_odmowa')) {
         print('[Setup] BE odrzucil rejestracje — countdown reset');
         _startResetCountdown(tr('Serwer odrzucił rejestrację noda.'));

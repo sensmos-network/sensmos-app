@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../core/core_bloc.dart';
+import '../../core/core_event.dart';
 import '../../services/app_modules.dart';
+import '../../services/wallet_service.dart';
+import 'update_check.dart' show kPlayStore;
 import '../../theme.dart';
 import '../../l10n.dart';
 
@@ -15,6 +20,7 @@ class _ModulesScreenState extends State<ModulesScreen> {
   late Set<String> _sel = Set.of(AppModules.enabled.value);
 
   static const _info = <String, (IconData, String, String)>{
+    AppModules.net: (Icons.network_check, 'Internet', 'sprawdź na żądanie, czy problem z internetem jest w domu, czy u operatora'),
     AppModules.node: (Icons.sensors, 'Node', 'nody Sensmos, czujniki, LoRa, terminal i tunel'),
     AppModules.kom: (Icons.forum, 'Komunikator', 'wiadomości przez sieć Sensmos, mosty Meshtastic i MeshCore'),
     AppModules.ha: (Icons.home_outlined, 'Home Assistant', 'Sensmos Hub i integracja z Home Assistantem'),
@@ -25,6 +31,25 @@ class _ModulesScreenState extends State<ModulesScreen> {
   void _toggle(String m, bool v) => setState(() => v ? _sel.add(m) : _sel.remove(m));
 
   Future<void> _done() async {
+    // Komunikator potrzebuje konta (adres = tożsamość w sieci). Gość, który go włącza,
+    // dostaje konto od razu, jak przy „Mam radio" na ekranie powitalnym.
+    if (_sel.contains(AppModules.kom)) {
+      final ws = context.read<WalletService>();
+      final bloc = context.read<CoreBloc>();
+      final messenger = ScaffoldMessenger.of(context);
+      try {
+        if (!await ws.exists()) {
+          await ws.create();
+          messenger.showSnackBar(SnackBar(
+              duration: const Duration(seconds: 6),
+              content: Text(tr(kPlayStore ? 'Konto utworzone na tym telefonie. Kopię klucza zrobisz w zakładce Konto.' : 'Konto utworzone na tym telefonie. Kopię klucza zrobisz w zakładce Portfel.'))));
+          bloc.add(WalletImported());
+        }
+      } catch (e) {
+        messenger.showSnackBar(SnackBar(content: Text('$e'), backgroundColor: AppTheme.red));
+        return;
+      }
+    }
     await AppModules.save(_sel);
     if (mounted) Navigator.pop(context);
   }

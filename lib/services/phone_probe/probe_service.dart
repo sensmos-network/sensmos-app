@@ -72,12 +72,19 @@ class PhoneProbe {
     if (!Platform.isAndroid) throw Exception('android_only'); // WorkManager w tle tylko na Androidzie
     final w = await wallet.load();
     if (w == null) throw Exception('no_wallet');
-    try {
-      await _register(wallet, w.address, cell);
-    } on _Unregistered {
-      // Stary klucz odłączony w /my: serwer go już nie przyjmie. Nowy klucz = nowy telefon.
-      await forgetKey();
-      await _register(wallet, w.address, cell);
+    // Stary klucz odłączony w /my (410) albo prefiks id8 nowego klucza zajęty przez inne
+    // urządzenie (409 id8_taken): nowy klucz = nowy telefon, najwyżej 3 ponowienia.
+    for (var attempt = 0;; attempt++) {
+      try {
+        await _register(wallet, w.address, cell);
+        return;
+      } on _Unregistered {
+        if (attempt >= 3) rethrow;
+        await forgetKey();
+      } on _Id8Taken {
+        if (attempt >= 3) throw Exception('id8_taken');
+        await forgetKey();
+      }
     }
   }
 
@@ -110,6 +117,8 @@ class PhoneProbe {
     Map<String, dynamic> j = {};
     try { j = jsonDecode(res.body) as Map<String, dynamic>; } catch (_) {}
     if (res.statusCode == 410 && j['error'] == 'unregistered') throw _Unregistered();
+    // BE zwraca to tylko dla NOWEGO klucza (ponowna rejestracja tego samego działa jak dotąd).
+    if (res.statusCode == 409 && j['error'] == 'id8_taken') throw _Id8Taken();
     if (res.statusCode != 200 || j['phone_id'] == null) {
       throw Exception(switch (res.statusCode) {
         400 when j['error'] == 'no_wallet' => 'no_wallet',
@@ -272,6 +281,7 @@ class PhoneProbe {
 }
 
 class _Unregistered implements Exception {}
+class _Id8Taken implements Exception {}
 
 class PhoneProbeStatus {
   final bool on;

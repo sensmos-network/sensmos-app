@@ -25,11 +25,14 @@ import 'screens/settings/settings_screen.dart';
 import 'screens/settings/update_check.dart' show kPlayStore;
 import 'screens/settings/modules_screen.dart';
 import 'screens/pro/pro_screen.dart';
+import 'screens/net/net_check_screen.dart';
 import 'services/app_modules.dart';
 import 'services/deeplink_service.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
+  /// Zakładka na pierwsze wejście (ustawia ekran powitalny: 'net', 'kom', 'pro').
+  static String? startTab;
   @override State<AppShell> createState() => _AppShellState();
 }
 
@@ -76,7 +79,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     AppModules.enabled.addListener(_modsChanged);
     AppModules.load().then((_) async {
       if (!mounted) return;
-      setState(() {});
+      final start = AppShell.startTab;
+      AppShell.startTab = null;
+      setState(() {
+        final i = start == null ? -1 : _tabs(AppModules.enabled.value).indexOf(start);
+        if (i >= 0) { _index = i; _current = start; }
+      });
       // Skróty (widget, skrót Instalatora) dopiero po wczytaniu modułów, żeby włączenie
       // Instalatora ze skrótu nie zostało nadpisane przez load().
       DeepLinkService.pending.addListener(_proLink);
@@ -120,7 +128,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     PushService.komOpen.value = null;
     final ki = _tabs(AppModules.enabled.value).indexOf(_tKom);
     if (ki < 0) return;   // moduł Komunikator schowany
-    setState(() => _index = ki);
+    setState(() { _index = ki; _current = _tKom; });
     final id = conv.substring(2);
     final chat = KomChat.instance;
     unawaited(chat.pollBox());
@@ -345,16 +353,26 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   /// Zakładki zależą od modułów (AppModules): schowany moduł znika z paska. Portfel/Konto
   /// i Ustawienia są zawsze. Kolejność stała, więc indeksy liczymy z listy kluczy.
-  static const _tNodes = 'node', _tKom = 'kom', _tPro = 'pro', _tWallet = 'wallet', _tSettings = 'settings';
-  List<String> _tabs(Set<String> mods) => [
-    if (mods.contains(AppModules.node) || mods.contains(AppModules.ha)) _tNodes,
-    if (mods.contains(AppModules.kom)) _tKom,
-    if (mods.contains(AppModules.pro)) _tPro,
-    _tWallet,
-    _tSettings,
-  ];
+  /// Gość bez konta w buildzie Play nie widzi zakładki Konto (nie ma tam nic do zrobienia);
+  /// konto powstaje przy dodaniu noda albo funkcji, która go wymaga.
+  static const _tNet = 'net', _tNodes = 'node', _tKom = 'kom', _tPro = 'pro', _tWallet = 'wallet', _tSettings = 'settings';
+  List<String> _tabs(Set<String> mods) {
+    final noHw = context.read<NodeService>().nodes.isEmpty;
+    final hasAccount = context.read<CoreBloc>().state.wallet != null;
+    return [
+      // Bez sprzętu test internetu jest pierwszy; z nodami pierwsze są nody.
+      if (mods.contains(AppModules.net) && noHw) _tNet,
+      if (mods.contains(AppModules.node) || mods.contains(AppModules.ha)) _tNodes,
+      if (mods.contains(AppModules.net) && !noHw) _tNet,
+      if (mods.contains(AppModules.kom)) _tKom,
+      if (mods.contains(AppModules.pro)) _tPro,
+      if (hasAccount || !kPlayStore) _tWallet,
+      _tSettings,
+    ];
+  }
 
   static const _screenFor = <String, Widget>{
+    _tNet: NetCheckScreen(),
     _tNodes: NodesScreen(),
     _tKom: KomScreen(),
     _tPro: ProScreen(),
@@ -365,6 +383,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   /// Pierwsza zakładka nazywa się „Nody" tylko wtedy, gdy jakieś są. Konto założone drogą
   /// „tylko portfel" ma tam wyłącznie Storage, a podpis obiecujący nody był po prostu nieprawdą.
   (IconData, IconData, String) _item(String t, bool hasNodes) => switch (t) {
+    _tNet => (Icons.network_check_outlined, Icons.network_check, 'Internet'),
     _tNodes => hasNodes
         ? (Icons.sensors_outlined, Icons.sensors, 'Nody')
         : (Icons.home_outlined, Icons.home, 'Start'),
@@ -376,8 +395,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    context.watch<CoreBloc>();   // zakładka Konto pojawia się, gdy powstanie konto
     final tabs = _tabs(AppModules.enabled.value);
-    final index = _index.clamp(0, tabs.length - 1);
+    // Lista zakładek zmienia się też bez zmiany modułów (np. powstało konto i doszła zakładka
+    // Konto): zostajemy na zakładce, na której użytkownik był, a nie na tym samym numerze.
+    final index = _current != null && tabs.contains(_current)
+        ? tabs.indexOf(_current!)
+        : _index.clamp(0, tabs.length - 1);
+    _index = index;
     _current = tabs[index];
     final bell = _unread > 0 || _inbox.isNotEmpty || _pushBroken;
     // Po klatce, bo paski zakładek słuchają tej wartości i przebudowa w trakcie budowania
@@ -433,7 +458,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       bottomNavigationBar: _BottomBar(
         items: [for (final t in tabs) _item(t, context.watch<NodeService>().nodes.isNotEmpty)],
         index: index,
-        onTap: (i) => setState(() => _index = i),
+        onTap: (i) => setState(() { _index = i; _current = tabs[i]; }),
       ),
     );
   }
@@ -446,7 +471,11 @@ class _BottomBar extends StatelessWidget {
   const _BottomBar({required this.items, required this.index, required this.onTap});
 
   @override
-  Widget build(BuildContext context) => Material(
+  Widget build(BuildContext context) {
+    // Przy 6+ zakładkach etykiety nie mieszczą się na wąskim ekranie: jak w Material 3,
+    // podpis tylko pod wybraną, reszta sama ikona (z podpowiedzią po przytrzymaniu).
+    final many = items.length > 5;
+    return Material(
         color: AppTheme.surface,
         child: SafeArea(
           top: false,
@@ -454,12 +483,12 @@ class _BottomBar extends StatelessWidget {
             height: 80,
             child: Row(children: [
               for (var i = 0; i < items.length; i++)
-                Expanded(child: InkWell(
+                Expanded(child: Tooltip(message: tr(items[i].$3), child: InkWell(
                   onTap: () => onTap(i),
                   child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                     AnimatedContainer(
                       duration: const Duration(milliseconds: 150),
-                      width: 64, height: 32,
+                      width: many ? 52 : 64, height: 32,
                       decoration: BoxDecoration(
                         color: i == index ? AppTheme.teal.withValues(alpha: 0.15) : Colors.transparent,
                         borderRadius: BorderRadius.circular(16),
@@ -467,18 +496,21 @@ class _BottomBar extends StatelessWidget {
                       alignment: Alignment.center,
                       child: Icon(i == index ? items[i].$2 : items[i].$1, color: i == index ? AppTheme.teal : AppTheme.muted),
                     ),
+                    if (!many || i == index) ...[
                     const SizedBox(height: 4),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Text(tr(items[i].$3),
-                          maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis,
+                      child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr(items[i].$3),
+                          maxLines: 1, softWrap: false,
                           style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500,
-                              color: i == index ? AppTheme.text : AppTheme.muted)),
+                              color: i == index ? AppTheme.text : AppTheme.muted))),
                     ),
+                    ],
                   ]),
-                )),
+                ))),
             ]),
           ),
         ),
       );
+  }
 }

@@ -293,13 +293,18 @@ class BleService {
           }),
         ).timeout(const Duration(seconds: 8));
         print('[Setup] 3/5 BE: ' + beRes.statusCode.toString() + ' ' + beRes.body);
+        if (beRes.statusCode == 409 && beRes.body.contains('id8_taken')) {
+          Log.e('setup', 'rejestracja odrzucona: id8_taken');
+          throw Exception('rejestracja_id8');
+        }
         if (beRes.statusCode != 200 && beRes.statusCode != 409) {
           Log.e('setup', 'rejestracja odrzucona: HTTP ${beRes.statusCode} ${beRes.body}');
           throw Exception('rejestracja_backend_odmowa');
         }
       } catch (e) {
         print('[Setup] 3/5 BE BLAD: ' + e.toString());
-        if (e.toString().contains('rejestracja_backend_odmowa')) rethrow;
+        if (e.toString().contains('rejestracja_backend_odmowa') ||
+            e.toString().contains('rejestracja_id8')) rethrow;
         // Nie doszliśmy do kodu odpowiedzi = warstwa sieciowa padła (SocketException,
         // ClientException, TimeoutException). Rozróżnienie ma znaczenie: „BE odmówił"
         // to nasz problem, „telefon stracił sieć" to informacja dla użytkownika.

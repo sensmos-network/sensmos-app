@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/wallet_service.dart';
 import '../services/node_service.dart';
 import '../services/ble_service.dart';
@@ -21,6 +22,19 @@ class CoreBloc extends Bloc<CoreEvent, CoreState> {
     on<NodeDisconnected>(_onNodeDisconnected);
     on<NodeRemoved>    (_onNodeRemoved);
     on<WalletImported>(_onWalletImported);
+    on<GuestStarted>(_onGuest);
+  }
+
+  /// Gość: wszedł bez noda i bez konta (test internetu, instalator). Zostaje w środku także
+  /// po restarcie; konto powstaje dopiero, gdy doda node albo włączy funkcję, która go wymaga.
+  static const _guestKey = 'guest_mode';
+  static Future<bool> _isGuest() async {
+    try { return (await SharedPreferences.getInstance()).getBool(_guestKey) ?? false; } catch (_) { return false; }
+  }
+
+  Future<void> _onGuest(GuestStarted e, Emitter<CoreState> emit) async {
+    try { await (await SharedPreferences.getInstance()).setBool(_guestKey, true); } catch (_) {}
+    emit(state.copyWith(phase: AppPhase.ready));
   }
 
   // Portfel NIE jest tworzony przy starcie — powstaje/odzyskiwany przy dodaniu
@@ -31,8 +45,9 @@ class CoreBloc extends Bloc<CoreEvent, CoreState> {
     final node = await nodeService.loadSaved(bleService: bleService);
     // W srodku jestes gdy masz WALLET albo lokalny node — sam wallet wystarcza
     // (widok mapy, Twoje nody z BE po wallecie, portfel). Welcome tylko gdy nic.
+    final guest = node == null && wallet == null && await _isGuest();
     emit(state.copyWith(
-        phase: (node == null && wallet == null) ? AppPhase.welcome : AppPhase.ready,
+        phase: (node == null && wallet == null && !guest) ? AppPhase.welcome : AppPhase.ready,
         wallet: wallet));
   }
 
@@ -44,7 +59,7 @@ class CoreBloc extends Bloc<CoreEvent, CoreState> {
 
   Future<void> _onNodeDisconnected(NodeDisconnected e, Emitter<CoreState> emit) async {
     await nodeService.disconnect();
-    emit(state.copyWith(phase: AppPhase.welcome));
+    emit(state.copyWith(phase: await _isGuest() ? AppPhase.ready : AppPhase.welcome));
   }
 
   Future<void> _onWalletImported(WalletImported e, Emitter<CoreState> emit) async {
@@ -55,6 +70,6 @@ class CoreBloc extends Bloc<CoreEvent, CoreState> {
     await nodeService.removeNode(e.deviceId);
     final hasWallet = await walletService.exists();
     emit(state.copyWith(
-        phase: (nodeService.nodes.isEmpty && !hasWallet) ? AppPhase.welcome : AppPhase.ready));
+        phase: (nodeService.nodes.isEmpty && !hasWallet && !await _isGuest()) ? AppPhase.welcome : AppPhase.ready));
   }
 }

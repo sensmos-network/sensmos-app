@@ -6,6 +6,11 @@ import '../../core/core_bloc.dart';
 import '../../core/core_event.dart';
 import '../../services/wallet_service.dart';
 import '../node/node_manager_screen.dart';
+import '../net/net_check_screen.dart';
+import '../kom/kom_screen.dart' show KomScreen;
+import '../settings/update_check.dart' show kPlayStore;
+import '../../services/app_modules.dart';
+import '../../app_shell.dart' show AppShell;
 import 'package:sensmos_store/sensmos_store.dart';
 
 /// Ekran powitalny (welcome). Nowy start (dodaj node) — albo, jeśli już
@@ -16,6 +21,37 @@ class OnboardingScreen extends StatelessWidget {
   void _addNew(BuildContext context) {
     Navigator.push(context, MaterialPageRoute(
         builder: (_) => const NodeManagerScreen(addOnly: true)));
+  }
+
+  /// Gość: wejście bez noda i bez konta, z wybranymi modułami i zakładką startową.
+  Future<void> _guest(BuildContext context, Set<String> mods, String tab, {bool runTest = false}) async {
+    final bloc = context.read<CoreBloc>();
+    await AppModules.save(mods);
+    AppShell.startTab = tab;
+    NetCheckScreen.startOnce = runTest;
+    bloc.add(GuestStarted());
+  }
+
+  /// Radio Meshtastic/MeshCore: komunikator potrzebuje konta (klucza w telefonie), więc
+  /// zakładamy je po cichu; w buildzie Play to „Konto", bez funkcji finansowych.
+  Future<void> _radio(BuildContext context) async {
+    final ws = context.read<WalletService>();
+    final messenger = ScaffoldMessenger.of(context);
+    final bloc = context.read<CoreBloc>();
+    try {
+      await AppModules.save({AppModules.net, AppModules.kom});
+      AppShell.startTab = 'kom';
+      KomScreen.startTab = 2;   // Mosty: tu łączy się radio Meshtastic / MeshCore
+      if (!await ws.exists()) {
+        await ws.create();
+        messenger.showSnackBar(SnackBar(
+            duration: const Duration(seconds: 6),
+            content: Text(tr(kPlayStore ? 'Konto utworzone na tym telefonie. Kopię klucza zrobisz w zakładce Konto.' : 'Konto utworzone na tym telefonie. Kopię klucza zrobisz w zakładce Portfel.'))));
+      }
+      bloc.add(WalletImported());
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$e'), backgroundColor: const Color(0xFFFF4444)));
+    }
   }
 
   void _findExisting(BuildContext context) {
@@ -112,33 +148,53 @@ class OnboardingScreen extends StatelessWidget {
               const SizedBox(height: 40),
               // Cztery obietnice wzięte z sekcji „co daje Sensmos" na stronie, żeby człowiek,
               // który tam był, zobaczył tu to samo.
-              _bullet(Icons.lock_outline, tr('Twoja domowa sieć z dowolnego miejsca — bez VPN-u')),
+              _bullet(Icons.network_check, tr('Sprawdź, czy internet nie działa w domu, czy u operatora')),
+              _bullet(Icons.settings_input_antenna, tr('Most Meshtastic i MeshCore w telefonie')),
               _bullet(Icons.hub_outlined, tr('Home Assistant bez abonamentu')),
               _bullet(Icons.wifi_tethering, tr('LoRa działa, gdy internet nie działa')),
-              _bullet(Icons.folder_outlined, tr('Zaszyfrowane miejsce na pliki u innych')),
               const SizedBox(height: 32),
 
-              // ── Nowy start ──
+              // ── Nowy start: najpierw to, co działa bez sprzętu ──
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
-                  onPressed: () => _addNew(context),
+                  onPressed: () => _guest(context, {AppModules.net, AppModules.node, AppModules.ha}, 'net', runTest: true),
                   style: FilledButton.styleFrom(
                     backgroundColor: AppTheme.teal,
                     foregroundColor: AppTheme.bg,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
-                  icon: const Icon(Icons.add),
-                  label: Text(tr('Dodaj node')),
+                  icon: const Icon(Icons.network_check),
+                  label: Text(tr('Sprawdź mój internet')),
                 ),
               ),
               const SizedBox(height: 10),
-              // Druga droga nowego startu, nie „powrót": albo przychodzisz ze sprzętem,
-              // albo korzystasz bez noda (sam portfel).
               _secondary(
-                icon: Icons.account_balance_wallet_outlined,
-                label: tr('Chcę korzystać bez noda (tylko portfel)'),
-                onTap: () => _walletOnly(context),
+                icon: Icons.add,
+                label: tr('Mam node Sensmos'),
+                onTap: () => _addNew(context),
               ),
+              const SizedBox(height: 10),
+              _secondary(
+                icon: Icons.settings_input_antenna,
+                label: tr('Mam radio Meshtastic albo MeshCore'),
+                onTap: () => _radio(context),
+              ),
+              const SizedBox(height: 10),
+              _secondary(
+                icon: Icons.engineering_outlined,
+                label: tr('Jestem instalatorem'),
+                onTap: () => _guest(context, {AppModules.net, AppModules.pro}, 'pro'),
+              ),
+              // Konto bez sprzętu z portfelem GALU tylko poza Google Play (build Play bez finansów).
+              if (!kPlayStore) ...[
+                const SizedBox(height: 10),
+                _secondary(
+                  icon: Icons.account_balance_wallet_outlined,
+                  label: tr('Chcę korzystać bez noda (tylko portfel)'),
+                  onTap: () => _walletOnly(context),
+                ),
+              ],
 
               const SizedBox(height: 28),
               Row(children: [

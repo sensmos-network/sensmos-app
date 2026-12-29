@@ -27,12 +27,16 @@ import 'kom_pin_screen.dart';
 class KomScreen extends StatefulWidget {
   const KomScreen({super.key});
 
+  /// Zakładka na pierwsze otwarcie (np. 2 = Mosty po „Mam radio" na ekranie powitalnym).
+  static int startTab = 0;
+
   @override
   State<KomScreen> createState() => _KomScreenState();
 }
 
 class _KomScreenState extends State<KomScreen> {
   final _kom = KomBle();
+  final int _startTab = KomScreen.startTab;
   List<Map<String, dynamic>> _ldevs = [];
   bool _ldevBusy = false;
   String? _confirm;                       // id8, przy którym „Odepnij” czeka na drugie stuknięcie
@@ -41,6 +45,7 @@ class _KomScreenState extends State<KomScreen> {
   @override
   void initState() {
     super.initState();
+    KomScreen.startTab = 0;
     _kom.load();
     _fetchLdevs();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -217,6 +222,7 @@ class _KomScreenState extends State<KomScreen> {
         valueListenable: _kom.saved,
         builder: (_, s, __) => DefaultTabController(
           length: 5,
+          initialIndex: _startTab.clamp(0, 4),
           child: Scaffold(
             appBar: _appBar(bottom: TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [
               Tab(text: tr('Rozmowy')), Tab(text: tr('Grupy')), Tab(text: tr('Mosty')), Tab(text: tr('W pobliżu')), Tab(text: tr('Urządzenie')),

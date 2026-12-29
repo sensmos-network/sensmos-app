@@ -17,3 +17,6 @@ class NodeDisconnected extends CoreEvent {}
 
 class NodeRemoved   extends CoreEvent { final String deviceId; const NodeRemoved(this.deviceId); }
 class WalletImported extends CoreEvent {}   // po imporcie klucza — przeladuj wallet ze storage
+
+/// Wejście bez noda i bez konta (np. „Sprawdź mój internet" na ekranie powitalnym).
+class GuestStarted extends CoreEvent {}
