@@ -37,6 +37,9 @@ class MeshBridge extends ChangeNotifier {
   int mtCh = 0, mcCh = 0;
   bool join = false;                         // Meshtastic ↔ MeshCore bezpośrednio
   int dropped = 0;                           // ile nie poszło do grupy przez limit godzinowy
+  /// Rodzaje radia, dla których most działa teraz na bramie Sensmos (dzierżawa w BE): apka wtedy nie przenosi.
+  final onGateway = <MeshKind>{};
+  Timer? _leaseT;
   final _msgs = <String, List<MeshMsg>>{};
   final _toKom = <DateTime>[];
   final _subs = <StreamSubscription>[];
@@ -64,7 +67,7 @@ class MeshBridge extends ChangeNotifier {
       ..add(mc.texts.listen((m) => _onMesh(MeshKind.meshcore, m)))
       ..add(KomChat.instance.added.listen(_onKom));
     for (final r in [mt, mc]) {
-      r.link.addListener(notifyListeners);
+      r.link.addListener(() { notifyListeners(); unawaited(_lease()); });
       r.channels.addListener(notifyListeners);
       final id = p.getString('mesh_${r.kind.name}');
       if (id != null) unawaited(r.connect(id));
@@ -93,6 +96,42 @@ class MeshBridge extends ChangeNotifier {
     await (await SharedPreferences.getInstance())
         .setString('mesh_cfg', jsonEncode({'gid': gid, 'mt': mtCh, 'mc': mcCh, 'join': join}));
     notifyListeners();
+    unawaited(_lease());
+  }
+
+  // Dzierżawa co 60 s dla każdego podłączonego radia spiętego z grupą; zwolnienie, gdy most albo radio znika.
+  String? _leaseGid;
+  final _leased = <MeshKind>{};
+  bool _leasing = false, _leaseAgain = false;
+  Future<void> _lease() async {
+    if (_leasing) { _leaseAgain = true; return; }
+    _leasing = true;
+    try { await _leaseOnce(); } finally { _leasing = false; }
+    if (_leaseAgain) { _leaseAgain = false; unawaited(_lease()); }
+  }
+
+  Future<void> _leaseOnce() async {
+    _leaseT?.cancel();
+    final g = _bridged ? gid : null;
+    for (final k in MeshKind.values) {
+      final want = g != null && radio(k).link.value == MeshLink.ready;
+      if (_leased.contains(k) && (!want || _leaseGid != g)) {
+        _leased.remove(k);
+        unawaited(KomChat.instance.meshLease(_leaseGid!, k.name, release: true));
+      }
+      if (!want) { onGateway.remove(k); continue; }
+      final r = await KomChat.instance.meshLease(g, k.name);
+      if (r == null) { onGateway.remove(k); continue; }          // nie wiadomo: most w apce działa
+      if (r['granted'] == false && r['holder_type'] == 'gw') {
+        onGateway.add(k);
+      } else {
+        onGateway.remove(k);
+        if (r['granted'] != false) _leased.add(k);
+      }
+    }
+    _leaseGid = g;
+    notifyListeners();
+    if (g != null) _leaseT = Timer(const Duration(seconds: 60), () => unawaited(_lease()));
   }
 
   void _add(String c, MeshMsg m) {
@@ -124,7 +163,7 @@ class MeshBridge extends ChangeNotifier {
     }
     final me = KomChat.instance.myName.isNotEmpty ? KomChat.instance.myName : (r.name.isNotEmpty ? r.name : 'Sensmos');
     _add(conv(k, ch), MeshMsg(me, text, true, DateTime.now()));
-    if (_onBridgeChannel(k, ch)) {
+    if (_onBridgeChannel(k, ch) && !onGateway.contains(k)) {
       await _toGroup(k, me, text);
       if (join) await _toOther(k, me, text);
     }
@@ -135,7 +174,7 @@ class MeshBridge extends ChangeNotifier {
 
   Future<void> _onMesh(MeshKind k, MeshIn m) async {
     _add(conv(k, m.channel), MeshMsg(m.from, m.text, false, DateTime.now()));
-    if (!_onBridgeChannel(k, m.channel)) return;
+    if (!_onBridgeChannel(k, m.channel) || onGateway.contains(k)) return;
     // Już przeniesione przez inny most („M nazwa: …” / „C nazwa: …”): nie odbijamy dalej, bo dwa mosty
     // na tych samych kanałach grałyby sobie w ping-ponga.
     if (_relayed.hasMatch(m.text)) return;
@@ -150,13 +189,14 @@ class MeshBridge extends ChangeNotifier {
     if (_toKom.length >= _komPerHour) { dropped++; notifyListeners(); return; }
     _toKom.add(now);
     final tag = k == MeshKind.meshtastic ? 'M' : 'C';
-    final err = await KomChat.instance.send('g:$gid', meshClip('$tag $from: $text', _komMax));
+    final line = '$tag $from: $text';
+    final err = await KomChat.instance.send('g:$gid', meshClip(line, _komMax), meshKind: k.name, meshLine: line);
     if (err != null) Log.w('mesh', 'do grupy: $err');
   }
 
   Future<void> _toOther(MeshKind from, String who, String text) async {
     final other = from == MeshKind.meshtastic ? mc : mt;
-    if (other.link.value != MeshLink.ready) return;
+    if (other.link.value != MeshLink.ready || onGateway.contains(other.kind)) return;
     final ch = from == MeshKind.meshtastic ? mcCh : mtCh;
     final tag = from == MeshKind.meshtastic ? 'M' : 'C';
     try {
@@ -181,7 +221,7 @@ class MeshBridge extends ChangeNotifier {
       return;
     }
     final body = t.substring(2).trim();
-    if (body.isEmpty || r.link.value != MeshLink.ready) return;
+    if (body.isEmpty || r.link.value != MeshLink.ready || onGateway.contains(r.kind)) return;
     final chat = KomChat.instance;
     final who = msg.out ? (chat.myName.isNotEmpty ? chat.myName : chat.me?.id8 ?? '?') : chat.nameOf(msg.from ?? '?');
     final ch = r.kind == MeshKind.meshtastic ? mtCh : mcCh;

@@ -160,6 +160,13 @@ class _KomBridgeTabState extends State<KomBridgeTab> {
               child: Text(tr('W grupie Sensmos napisz „m tekst”, żeby poszło na kanał Meshtastic, albo „c tekst” do MeshCore. Z kanałów wiadomości przychodzą jako „M nazwa: tekst” i „C nazwa: tekst”. Most działa, gdy apka jest uruchomiona; do grupy najwyżej 20 wiadomości na godzinę.'),
                   style: const TextStyle(color: AppTheme.teal, fontSize: 13, height: 1.4)),
             ),
+            if (b.onGateway.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(tr('Most do tej grupy działa teraz na bramie Sensmos (%s), więc telefon nie przenosi wiadomości. Kanały i rozmowy w apce działają dalej.',
+                        [b.onGateway.map((k) => k == MeshKind.meshtastic ? 'Meshtastic' : 'MeshCore').join(', ')]),
+                    style: const TextStyle(color: AppTheme.teal, fontSize: 12)),
+              ),
             if (b.dropped > 0)
               Padding(
                 padding: const EdgeInsets.only(top: 8),

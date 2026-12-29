@@ -73,4 +73,21 @@ void main() {
     expect(meshClip('zażółć', 3), 'za');
     expect(utf8.encode(meshClip('ąąąąą', 7)).length, 6);
   });
+
+  test('odcisk mesh.digest jak w kontrakcie Z-GCS (NFKC, casefold, białe znaki)', () {
+    expect(meshNorm('M Jan:   Ｓtraße  ABC  '), 'strasse abc');
+    expect(meshNorm('C Ola: ẞ\tﬁ'), 'ss fi');
+    // wartości z Pythona: re.sub(r'\s+', ' ', unicodedata.normalize('NFKC', t).casefold()).strip()
+    expect(meshNorm('ΣΟΦΟΣ ς'), 'σοφοσ σ');
+    expect(meshNorm('İstanbul ẞ ſ'), 'i\u0307stanbul ss s');
+    expect(meshNorm('Ǆ ﬃ  x'), 'dž ffi x');
+    expect(meshDigest(List.filled(32, 0x22), 'M Jan:   Ｓtraße  ABC  '),
+        '0f2ee1235c472deecf8162388c31ac2376b91eb085b0c7ea5a739962cefa3855');
+  });
+
+  test('podpis pola mesh jak w kontrakcie Z-GCS', () {
+    final k = List.generate(32, (i) => int.parse('077fd151353ab9c92da77d7e720328696a961a09199284c9eb9f4ee117716469'.substring(i * 2, i * 2 + 2), radix: 16));
+    expect(meshFrameMac(k, 1700000000, '1577143c', 'meshtastic', '300c9c96',
+        '0f2ee1235c472deecf8162388c31ac2376b91eb085b0c7ea5a739962cefa3855'), '8fdc15480172ac2a5be4cae7102399af');
+  });
 }

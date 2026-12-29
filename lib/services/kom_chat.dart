@@ -10,6 +10,7 @@ import '../l10n.dart';
 import '../log.dart';
 import 'kom_ble.dart';
 import 'kom_frames.dart';
+import 'mesh_proto.dart';
 import 'wallet_service.dart';
 
 /// Wiadomość w rozmowie. `via`: 'net' (internet) albo 'radio' (ramka przez komunikator).
@@ -283,10 +284,10 @@ class KomChat extends ChangeNotifier {
   }
 
   /// null = serwer przyjął; inaczej przyczyna do pokazania.
-  Future<String?> _post(Uint8List f) async {
+  Future<String?> _post(Uint8List f, {Map<String, dynamic>? mesh}) async {
     try {
       final res = await http.post(Uri.parse('${Config.beUrl}/v1/ldev/frame'),
-          headers: _headers, body: jsonEncode({'hex': komHex(f)})).timeout(const Duration(seconds: 6));
+          headers: _headers, body: jsonEncode({'hex': komHex(f), if (mesh != null) 'mesh': mesh})).timeout(const Duration(seconds: 6));
       if (res.statusCode == 200) return null;
       String why = 'HTTP ${res.statusCode}';
       try { why = '${(jsonDecode(res.body) as Map)['error'] ?? why}'; } catch (_) {}
@@ -300,10 +301,10 @@ class KomChat extends ChangeNotifier {
   bool get radioOnly => mode == 'radio' && ble?.saved.value != null;
 
   /// Nadanie ramki: (droga 'net'|'radio', null) albo (null, przyczyna do pokazania).
-  Future<(String?, String?)> _send(Uint8List f) async {
+  Future<(String?, String?)> _send(Uint8List f, {Map<String, dynamic>? mesh}) async {
     String? why;
     if (!radioOnly) {
-      why = await _post(f);
+      why = await _post(f, mesh: mesh);
       if (why == null) return ('net', null);
     }
     final k = ble;
@@ -363,6 +364,30 @@ class KomChat extends ChangeNotifier {
       }
     } catch (e) {
       Log.w('kom', 'push: $e');
+    }
+  }
+
+  // ── dzierżawa mostu mesh (BE: /v1/mesh/lease) ──
+  // Na jedną parę (grupa, meshtastic|meshcore) przenosi wiadomości tylko jeden most: brama ma pierwszeństwo,
+  // bo działa całą dobę. Podpis kluczem MOJEGO ID (HMAC K_net), jak przy powiadomieniach.
+  // Zwraca null, gdy nie wiadomo (brak sieci, stary BE): wtedy most w apce działa dalej jak wcześniej.
+  Future<Map<String, dynamic>?> meshLease(String gid, String kind, {bool release = false}) async {
+    final m = me;
+    if (m == null) return null;
+    final ts = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final op = release ? 'del' : 'put';
+    final mac = komHex(komHmac(m.knet, utf8.encode('sensmos-mesh-lease-v1$ts|$op|$gid|$kind|app|${m.id8}|120')).sublist(0, 16));
+    final body = jsonEncode({'pub': komHex(m.pub), 'gid': gid, 'kind': kind, 'holder_type': 'app', 'holder_id': m.id8,
+        'ttl_s': 120, 'ts': ts, 'mac': mac});
+    try {
+      final u = Uri.parse('${Config.beUrl}/v1/mesh/lease');
+      final res = await (release ? http.delete(u, headers: _headers, body: body) : http.post(u, headers: _headers, body: body))
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200) return null;
+      final j = jsonDecode(res.body);
+      return j is Map<String, dynamic> ? j : null;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -437,7 +462,9 @@ class KomChat extends ChangeNotifier {
 
   /// Wysłanie wiadomości do kontaktu albo grupy. Zwraca null albo przyczynę, dla której nie wyszła —
   /// wtedy wiadomość nie trafia do rozmowy (tekst zostaje w polu).
-  Future<String?> send(String conv, String text) async {
+  /// [meshKind] = wiadomość przeniesiona mostem z Meshtastic/MeshCore do grupy: BE dostaje pole mesh
+  /// (odcisk treści podpisany K_net), łączy kopie z innych mostów i liczy limit 20/h na grupę.
+  Future<String?> send(String conv, String text, {String? meshKind, String? meshLine}) async {
     final m = me;
     if (m == null) return tr('Odblokuj portfel, żeby uruchomić rozmowy.');
     final ctr = await _nextCtr();
@@ -456,7 +483,14 @@ class KomChat extends ChangeNotifier {
       named = myName.isNotEmpty && (t == null || now.difference(t) > const Duration(hours: 1));
       f = m.group(komUnhex(g.keyHex), ctr, named ? komWithName(myName, text) : text);
     }
-    final (via, why) = await _send(f);
+    Map<String, dynamic>? mesh;
+    if (meshKind != null && conv.startsWith('g:')) {
+      final digest = meshDigest(komUnhex(groups[id]!.keyHex), meshLine ?? text);
+      final ts = now.millisecondsSinceEpoch ~/ 1000;
+      final mac = meshFrameMac(m.knet, ts, id, meshKind, m.id8, digest);
+      mesh = {'gid': id, 'kind': meshKind, 'holder_id': m.id8, 'digest': digest, 'ts': ts, 'mac': mac};
+    }
+    final (via, why) = await _send(f, mesh: mesh);
     if (via == null) return why;
     if (named) {
       if (conv.startsWith('c:')) {

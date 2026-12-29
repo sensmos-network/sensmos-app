@@ -1531,6 +1531,7 @@ const Map<String, String> ptMap = {
   "Podłącz przez Bluetooth swoje radio Meshtastic albo MeshCore (obok komunikatora Sensmos). Kanały radia widać tutaj jak rozmowy, a most przenosi je do grupy Sensmos i z powrotem. Radio nadaje w swojej sieci; Sensmos nie nadaje w Meshtastic ani MeshCore.": "Ligue o seu rádio Meshtastic ou MeshCore por Bluetooth (ao lado do comunicador Sensmos). Os canais aparecem aqui como conversas e a ponte leva-os para um grupo Sensmos e de volta. O rádio transmite na sua própria rede; a Sensmos nunca transmite em Meshtastic nem MeshCore.",
   "Podłącz radio": "Ligar rádio",
   "Podłączone": "Ligado",
+  "Most do tej grupy działa teraz na bramie Sensmos (%s), więc telefon nie przenosi wiadomości. Kanały i rozmowy w apce działają dalej.": "A ponte para este grupo está a funcionar num gateway Sensmos (%s), por isso o telemóvel não reencaminha mensagens. Os canais e conversas na app continuam a funcionar.",
   "Pominięte przez limit godzinowy: %s": "Ignoradas pelo limite horário: %s",
   "Radio nie przyjęło wiadomości. Sprawdź połączenie Bluetooth.": "O rádio não aceitou a mensagem. Verifique a ligação Bluetooth.",
   "Użyj radia MeshCore z firmware „companion radio” (BLE). Przy pierwszym połączeniu telefon może zapytać o PIN radia. Apka MeshCore nie może być w tym czasie połączona z radiem.": "Use um rádio MeshCore com o firmware companion radio (BLE). Na primeira ligação o telemóvel pode pedir o PIN do rádio. A app MeshCore não pode estar ligada ao rádio ao mesmo tempo.",
